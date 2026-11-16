@@ -1,3 +1,10 @@
+#import "@preview/fletcher:0.5.8" as fletcher: diagram, node, edge
+#import "@preview/chronos:0.3.0"
+#import "@preview/sourcecraft:0.1.0"
+
+/*****************************************
+ *              PAGE CONFIG              *
+ *****************************************/
 #set document(
   title: "Simulación de desalojo de edificios",
   author: ("César Moreno Cabello", "Jose Luis Parrilla Fuentes"),
@@ -19,7 +26,9 @@
 #show table: set block(above: 1.2em, below: 1.2em)
 #show heading: set block(above: 2.2em, below: 1em)
 
-// ---------- Portada ----------
+/*************************************
+ *              PORTADA              *
+ *************************************/
 #let verde = rgb("#006B3F")
 #let gris = rgb("#555555")
 
@@ -85,9 +94,15 @@
 
 #counter(page).update(1)
 
+/************************************
+ *              Índice              *
+ ************************************/
 #outline(title: "Índice", indent: auto)
 #pagebreak()
 
+/*************************************
+ *              Páginas              *
+ *************************************/
 = Parte I: Modelo
 == Introducción a la propuesta
 Nuestro objetivo es simular un escenario donde un edificio ha de ser desalojado debido a una emergencia. Intentando ser lo más fiel a la realidad posible.
@@ -121,7 +136,6 @@ Para lograr esto nos basamos en información de varios estudios:
 )
 
 === Sucesos, eventos y flujo de datos
-#import "@preview/fletcher:0.5.8" as fletcher: diagram, node, edge
 
 Se ha elegido un enfoque *orientado a procesos*: se describe el recorrido de una persona cualquiera por el edificio, y después se traduce a sucesos (tabla de sucesos de esta sección) para poder implementarlo tanto en Simio como en un lenguaje orientado a eventos.
 
