@@ -11,8 +11,7 @@ enum PersonState {
 
 pub struct Person {
     id: u32,
-    pos: (f32, f32, u32), //> x , y , piso
-    state: PersonState,   //> Esperando , evacuando y evacuado
-    speed: f32,
-    exit_time: f32,
+    //pos: (f32, f32, u32), //> x , y , piso
+    state: PersonState, //> Esperando , evacuando y evacuado
+    speed_mul: f32,     //> Multiplicador de velocida
 }

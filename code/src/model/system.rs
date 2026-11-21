@@ -1,7 +1,10 @@
 use super::entitys::Person;
 use super::resources::Door;
+use rand::Rng;
+use rand::RngExt;
 use serde::Serialize;
 use serde_toml;
+use std::any::type_name;
 use std::arch::x86_64::_MM_ROUND_MASK;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
@@ -10,17 +13,20 @@ use strum::EnumCount;
 
 #[derive(EnumCount)]
 enum ConnectionTypes {
-    Door = 1,
-    EmergencyDoor = 2,
+    EmergencyDoor = 1,
+    Door = 2,
     Stairs = 3,
 }
 
 //un edificio es un conjunto de pisos
-struct Building {
+//
+pub struct Building {
     graph: Vec<Vec<u32>>, //> Cada nodo representa una habitación , los pesos representan (id conexion )
-    rooms: Vec<VecDeque<u32>>,
-    connections: Vec<VecDeque<u32>>,
-    persons: HashMap<u32, Person>,
+    rooms: Vec<VecDeque<u32>>, //> COLAS Personas en las habitacione
+    connections: Vec<VecDeque<u32>>, //> COLAS Peronas en las conexiones
+    persons: HashMap<u32, Person>, //> Personas
+    exits: Vec<usize>,
+    costes_nodos: Vec<u32>, // Representa el coste (logitud + conexiones) de los nodos (Este valos es estático en toda la simulación por eso se calcula ahora)
 }
 
 impl Building {
@@ -33,9 +39,24 @@ impl Building {
             rooms: Vec::<VecDeque<u32>>::new(),
             connections: Vec::<VecDeque<u32>>::new(),
             persons: HashMap::<u32, Person>::new(),
+            exits: Vec::<usize>::new(),
         })
         //Test de grafo conexo
         //
+    }
+
+    /// Obtener la lontigud de la salida para cada nodo
+    /// Es la suma del coste de las conexiones más la de la cantidad de nodos
+    fn longitud_salidas(graph: &[Vec<u32>]) -> Vec<u32> {
+        let conjunto_soluciones = Vec::new();
+
+        let visitados = vec![false; graph.len()];
+        let mut length_salidas
+        for nodo in  {
+
+        }
+
+        conjunto_soluciones
     }
     ///BFS para comprobar el grafo
     fn validar_edificio(graph: &[Vec<u32>]) -> Result<(), String> {
@@ -81,12 +102,21 @@ impl Building {
             Err("El grafo no es conexo".to_string())
         }
     }
-
-    fn load_persons(&mut self, num: u32) {
+    ///Cargar las personas dentro del edificio con una distribución uniforme TODO , PENDIENTE DE ADMINTIR MEJORA
+    pub fn load_persons(&mut self, num: u32) {
         let mut rng = rand::rng();
         for id in 0..num {
             let room_id = rng.random_range(0..self.rooms.len());
             self.rooms[room_id].push_back(id);
         }
     }
+    /// Esta función está pensada para ejecutarse al inicio de la simulación
+    pub fn get_persons(&self) -> Vec<&Person> {
+        self.persons.values().collect()
+    }
+    /// El coste será la suma de la cola que hay en una interesección
+    /// junto con la longitud de la salida , es un greedy por lo que se escogerá el camino con menor coste
+    pub fn get_cost_graph(&self) -> &[Vec<u32>] {}
+
+    pub fn update(&mut self, clock: u64) {}
 }
