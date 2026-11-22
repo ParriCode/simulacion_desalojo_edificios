@@ -4,3 +4,10 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+macroquad = "0.4.16"
+miniquad = "0.4.11"
+rand = "0.10.4"
+rand_distr = "0.6.0"
+serde = "1.0.229"
+serde_toml = "0.0.1"
+strum = { version = "0.28.0", features = ["derive"] }
