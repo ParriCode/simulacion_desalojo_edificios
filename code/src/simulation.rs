@@ -1,9 +1,37 @@
-use super::model::system::Building;
+use super::model::{entitys::Location, system::Building};
 use std::collections::VecDeque;
+
+#[derive(Debug, Clone, Copy)]
+pub struct PersonState {
+    pub id: u32,
+    pub location: Location,
+}
+
+pub struct SimulationFrame {
+    pub time: u64,
+    pub people: Vec<PersonState>,
+}
+
+impl SimulationFrame {
+    fn capture(building: &Building, time: u64) -> Self {
+        let mut people: Vec<PersonState> = building
+            .get_persons()
+            .into_iter()
+            .map(|person| PersonState {
+                id: person.get_id(),
+                location: person.get_localtion(),
+            })
+            .collect();
+        people.sort_by_key(|person| person.id);
+        Self { time, people }
+    }
+}
+
 pub struct Simulation {
     events_queue: VecDeque<u64>, //> Cola de eventos
     building: Building,
     elapsed_time: u64,
+    frames: Vec<SimulationFrame>,
 }
 
 impl Simulation {
@@ -18,29 +46,46 @@ impl Simulation {
         }
 
         //  personas.into_iter(|&p| {});
+        let frames = vec![SimulationFrame::capture(&building, 0)];
         Self {
             events_queue,
             building,
             elapsed_time: 0,
+            frames,
         }
     }
 
     pub fn run(&mut self) -> u64 {
-        while let Some(simulation_time) = self.events_queue.pop_front() {
-            self.building.update(simulation_time);
-            self.elapsed_time = simulation_time;
-
-            if self
-                .building
-                .get_persons()
-                .iter()
-                .any(|person| person.is_active())
-            {
-                self.events_queue.push_back(simulation_time + 1);
-            }
-        }
-
+        while self.step() {}
         self.elapsed_time
+    }
+
+    pub fn step(&mut self) -> bool {
+        let Some(simulation_time) = self.events_queue.pop_front() else {
+            return false;
+        };
+        self.building.update(simulation_time);
+        self.elapsed_time = simulation_time;
+        self.frames
+            .push(SimulationFrame::capture(&self.building, simulation_time));
+
+        if self
+            .building
+            .get_persons()
+            .iter()
+            .any(|person| person.is_active())
+        {
+            self.events_queue.push_back(simulation_time + 1);
+        }
+        true
+    }
+
+    pub fn frames(&self) -> &[SimulationFrame] {
+        &self.frames
+    }
+
+    pub fn building(&self) -> &Building {
+        &self.building
     }
 }
 
@@ -156,5 +201,31 @@ mod tests {
                 .iter()
                 .all(|person| !person.is_active())
         );
+    }
+
+    #[test]
+    fn records_each_instant_without_changing_previous_frames() {
+        let mut building = two_room_building(1);
+        building.load_persons(1);
+        let mut simulation = Simulation::new(building);
+
+        assert_eq!(simulation.frames().len(), 1);
+        assert!(simulation.step());
+        assert!(simulation.step());
+        assert!(!simulation.step());
+
+        let frames = simulation.frames();
+        assert_eq!(
+            frames.iter().map(|frame| frame.time).collect::<Vec<_>>(),
+            vec![0, 1, 2]
+        );
+        assert_eq!(frames[0].people[0].location, Location::Room(1));
+        assert_eq!(
+            frames[1].people[0].location,
+            Location::Connection { from: 1, to: 0 }
+        );
+        assert_eq!(frames[2].people[0].location, Location::Outside);
+        assert_eq!(simulation.run(), 2);
+        assert_eq!(simulation.frames().len(), 3);
     }
 }

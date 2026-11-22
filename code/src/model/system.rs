@@ -34,6 +34,14 @@ impl Connection {
             queue: VecDeque::new(),
         }
     }
+
+    pub fn get_type(&self) -> &ConnectionTypes {
+        &self.connection_type
+    }
+
+    pub fn get_capacity(&self) -> u32 {
+        self.capacity
+    }
 }
 /// Capacidad  máxima de las conexiones
 fn max_capacity(connections: &[Connection]) -> u32 {
@@ -260,6 +268,18 @@ impl Building {
     /// Esta función está pensada para ejecutarse al inicio de la simulación
     pub fn get_persons(&self) -> Vec<&Person> {
         self.people_by_id.values().collect()
+    }
+
+    pub fn get_adjacency_matrix(&self) -> &[Vec<Option<usize>>] {
+        &self.adjacency_matrix
+    }
+
+    pub fn get_exit_rooms(&self) -> &[usize] {
+        &self.exit_rooms
+    }
+
+    pub fn get_connections(&self) -> &[Connection] {
+        &self.connections
     }
 
     ///Obtener las personas que están activas
