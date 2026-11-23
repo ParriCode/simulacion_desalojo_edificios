@@ -1,6 +1,7 @@
 #import "@preview/fletcher:0.5.8" as fletcher: diagram, node, edge
 #import "@preview/chronos:0.3.0"
-#import "@preview/sourcecraft:0.1.0"
+#import "sourcecraft/src/lib.typ": source-diagram
+//#import "@preview/sourcecraft:0.1.0"as sourcecraft: source-diagram
 
 /*****************************************
  *              PAGE CONFIG              *
@@ -365,11 +366,23 @@ Con E0 se valida el modelo antes de usarlo; E1 responde a la pregunta principal,
 
 
 = Parte II: Implementación
+== Diseño
+=== Clases
+#let src = (
+  "@Layout(level=0, order=0)",
+  read("../code/src/main.rs"),
+).join("\n\n")
+
+#source-diagram(src, grammar: "rust", max-height: 15cm)
 
 *borrador*
 Modelar las escaleras como una cola de prioridad donde a mayor altura este una persona mas tarde en salir y va bajando con el tiempo (simulando que baja las escaleras, se hará según la función que se haya recogido en los datos @kuligowski2015stairs[sec. 5.6.1])
 
 == Decisiones tecnológicas
+Para la implementación de la simulación vamos a usar *Rust*. Se ha elegido por mera familiaridad con el lenguaje y simplicidad del proyecto.
+
+Para las
+
 == Estructura del repositorio
 === Carpetas
 === Contenido de cada archivo
