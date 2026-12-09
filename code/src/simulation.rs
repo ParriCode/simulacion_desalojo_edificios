@@ -1,14 +1,41 @@
+//! # Reloj de captura e historial de la réplica
+//!
+//! `Simulation::new` toma una instantánea en el segundo cero y programa la
+//! primera captura si hay personas dentro. `step` toma el siguiente segundo,
+//! pide al edificio que resuelva todos los sucesos hasta ese instante y guarda
+//! el estado resultante. Si todavía hay ocupantes activos, programa otro segundo.
+//! `run` repite ese procedimiento hasta agotar las capturas y devuelve el último
+//! segundo entero registrado.
+//!
+//! `SimulationFrame::capture` copia los identificadores y las ubicaciones en
+//! objetos `PersonState`, ordenados por identificador. Cada captura conserva sus
+//! datos aunque el edificio siga cambiando. `frames` facilita a la interfaz ese
+//! historial para navegar a cualquier instante y `building` expone el estado de
+//! la réplica, que los resultados usan para tomar los tiempos exactos. Así, la
+//! reproducción se actualiza cada segundo y las métricas conservan las fracciones
+//! de segundo de los sucesos del edificio.
+//!
+//! Las pruebas usan edificios pequeños para comprobar la réplica vacía, el
+//! retardo de reacción, la duración del recorrido, el reinicio de una réplica
+//! y la validación del acceso a una salida.
+
 use super::model::{entitys::Location, system::Building};
 use std::collections::VecDeque;
 
+/// Posición de una persona inmovilizada en un fotograma.
 #[derive(Debug, Clone, Copy)]
 pub struct PersonState {
+    /// Identificador estable para reconocer a la persona durante la reproducción.
     pub id: u32,
+    /// Sala, puerta o exterior en el instante capturado.
     pub location: Location,
 }
 
+/// Estado del edificio observado en un segundo entero.
 pub struct SimulationFrame {
+    /// Segundos transcurridos desde la alarma.
     pub time: u64,
+    /// Estados de los ocupantes, ordenados por identificador.
     pub people: Vec<PersonState>,
 }
 
@@ -19,7 +46,7 @@ impl SimulationFrame {
             .into_iter()
             .map(|person| PersonState {
                 id: person.get_id(),
-                location: person.get_localtion(),
+                location: person.location(),
             })
             .collect();
         people.sort_by_key(|person| person.id);
@@ -27,17 +54,20 @@ impl SimulationFrame {
     }
 }
 
+/// Ejecución completa de una réplica y su historial de reproducción.
 pub struct Simulation {
-    events_queue: VecDeque<u64>, //> Cola de eventos
+    /// Instantes de captura pendientes en segundos enteros.
+    events_queue: VecDeque<u64>,
+    /// Edificio que resuelve las reacciones y los servicios entre capturas.
     building: Building,
+    /// Último segundo capturado. Las métricas exactas se toman de los sucesos.
     elapsed_time: u64,
+    /// Historial cronológico, con una instantánea inicial en cero.
     frames: Vec<SimulationFrame>,
 }
 
 impl Simulation {
-    ///
-    /// 1. Obtener grafo inicial de coste dinámico
-    /// 2. Correr la simulación mientras se ejecutan los eventos
+    /// Captura el estado inicial y programa el primer segundo si hay ocupantes.
     pub fn new(building: Building) -> Self {
         let persons = building.get_persons();
         let mut events_queue = VecDeque::new();
@@ -45,7 +75,6 @@ impl Simulation {
             events_queue.push_back(1);
         }
 
-        //  personas.into_iter(|&p| {});
         let frames = vec![SimulationFrame::capture(&building, 0)];
         Self {
             events_queue,
@@ -92,140 +121,72 @@ impl Simulation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::system::{Connection, ConnectionTypes};
+    use crate::model::resources::{Door, DoorKind, Room, RoomKind};
 
-    fn two_room_building(capacity: u32) -> Building {
+    fn single_room(distance: f64) -> Building {
         Building::new(
-            vec![vec![None, Some(0)], vec![Some(0), None]],
-            vec![Connection::new(ConnectionTypes::Door, capacity)],
-            &[0],
+            vec![Room::new(RoomKind::Room, distance)],
+            vec![Door::new(DoorKind::EmergencyExit, 0, None)],
         )
         .unwrap()
     }
 
     #[test]
     fn empty_building_takes_zero_time() {
-        let mut building = two_room_building(1);
-        building.load_persons(0);
-        let mut simulation = Simulation::new(building);
-
+        let mut simulation = Simulation::new(single_room(0.0));
         assert_eq!(simulation.run(), 0);
     }
 
     #[test]
-    fn evacuation_time_respects_connection_capacity() {
-        for (capacity, expected_time) in [(1, 8), (3, 4)] {
-            let mut building = two_room_building(capacity);
-            building.load_persons(7);
-            assert_eq!(building.get_persons().len(), 7);
-            assert!(
-                building
-                    .get_persons()
-                    .iter()
-                    .all(|person| person.is_active())
-            );
-
-            let mut simulation = Simulation::new(building);
-            assert_eq!(simulation.run(), expected_time);
-            assert!(
-                simulation
-                    .building
-                    .get_persons()
-                    .iter()
-                    .all(|person| !person.is_active())
-            );
-            assert_eq!(simulation.run(), expected_time);
-        }
-    }
-
-    #[test]
-    fn people_cross_multiple_rooms_before_evacuating() {
-        let mut building = Building::new(
-            vec![
-                vec![None, Some(0), None],
-                vec![Some(0), None, Some(1)],
-                vec![None, Some(1), None],
-            ],
-            vec![
-                Connection::new(ConnectionTypes::Door, 1),
-                Connection::new(ConnectionTypes::Door, 1),
-            ],
-            &[0],
-        )
-        .unwrap();
-        building.load_persons(30);
-        let mut simulation = Simulation::new(building);
-
-        assert!((31..=32).contains(&simulation.run()));
-        assert_eq!(simulation.building.get_persons().len(), 30);
-        assert!(
-            simulation
-                .building
-                .get_persons()
-                .iter()
-                .all(|person| !person.is_active())
-        );
-    }
-
-    #[test]
-    fn people_already_at_an_exit_take_zero_time() {
-        let mut building = Building::new(vec![vec![None]], vec![], &[0]).unwrap();
-        building.load_persons(5);
-        let mut simulation = Simulation::new(building);
-
-        assert_eq!(simulation.run(), 0);
-        assert_eq!(simulation.building.get_persons().len(), 5);
-        assert!(
-            simulation
-                .building
-                .get_persons()
-                .iter()
-                .all(|person| !person.is_active())
-        );
-    }
-
-    #[test]
-    fn reloading_people_clears_previous_room_and_connection_queues() {
-        let mut building = two_room_building(1);
-        building.load_persons(9);
-        building.update(1);
-        building.load_persons(3);
-        let mut simulation = Simulation::new(building);
-
-        assert_eq!(simulation.building.get_persons().len(), 3);
-        assert_eq!(simulation.run(), 4);
-        assert!(
-            simulation
-                .building
-                .get_persons()
-                .iter()
-                .all(|person| !person.is_active())
-        );
-    }
-
-    #[test]
-    fn records_each_instant_without_changing_previous_frames() {
-        let mut building = two_room_building(1);
+    fn traversal_precedes_door_service_and_preserves_previous_frames() {
+        let mut building = single_room(6.6);
         building.load_persons(1);
         let mut simulation = Simulation::new(building);
 
-        assert_eq!(simulation.frames().len(), 1);
-        assert!(simulation.step());
-        assert!(simulation.step());
-        assert!(!simulation.step());
-
+        let delay = simulation.building().get_persons()[0].reaction_delay();
+        assert!([103, 161, 219, 277].contains(&delay));
+        assert!(simulation.run() >= delay + 6);
         let frames = simulation.frames();
-        assert_eq!(
-            frames.iter().map(|frame| frame.time).collect::<Vec<_>>(),
-            vec![0, 1, 2]
+        assert!(
+            frames[..(delay as usize + 6)]
+                .iter()
+                .all(|frame| frame.people[0].location == Location::Room(0))
         );
-        assert_eq!(frames[0].people[0].location, Location::Room(1));
-        assert_eq!(
-            frames[1].people[0].location,
-            Location::Connection { from: 1, to: 0 }
+        assert_eq!(frames.last().unwrap().people[0].location, Location::Outside);
+    }
+
+    #[test]
+    fn reloading_clears_services_and_restarts_the_clock() {
+        let mut building = single_room(6.6);
+        building.load_persons(9);
+        building.update(300);
+        building.load_persons(3);
+        let mut simulation = Simulation::new(building);
+
+        let total = simulation.run();
+        assert!(total >= 120);
+        assert_eq!(simulation.building.get_persons().len(), 3);
+        assert!(
+            simulation
+                .building
+                .get_persons()
+                .iter()
+                .all(|person| !person.is_active())
         );
-        assert_eq!(frames[2].people[0].location, Location::Outside);
-        assert_eq!(simulation.run(), 2);
-        assert_eq!(simulation.frames().len(), 3);
+        assert_eq!(simulation.run(), total);
+    }
+
+    #[test]
+    fn rejects_rooms_without_access_to_an_exit() {
+        assert!(
+            Building::new(
+                vec![
+                    Room::new(RoomKind::Room, 0.0),
+                    Room::new(RoomKind::Stairs, 0.0)
+                ],
+                vec![Door::new(DoorKind::MainExit, 0, None)],
+            )
+            .is_err()
+        );
     }
 }

@@ -1,380 +1,413 @@
+//! # Grafo y ejecución de la evacuación
+//!
+//! ## Construcción y pesos
+//!
+//! `Building::new` valida los tiempos de recorrido, los extremos de las puertas
+//! y que todas las salas tengan acceso al exterior. Construye la lista de puertas
+//! incidentes en cada sala. `destination` resuelve qué hay al otro lado de una
+//! puerta desde la sala actual. `calculate_door_costs` aplica Dijkstra en sentido
+//! inverso desde cada puerta y guarda el menor peso por sala de origen. Cada paso
+//! suma el tiempo de recorrido de la sala y un segundo fijo de cruce. Ese segundo
+//! permite distinguir los pasos incluso con salas de longitud cero. Los pesos se
+//! reutilizan durante toda la réplica y la duración efectiva del paso se sortea
+//! con Hawkes.
+//!
+//! ## Preparación de una réplica
+//!
+//! `load_persons` reinicia reloj, colas, servicios e historial de puertas.
+//! Distribuye a los ocupantes entre las salas y usa `choose_exit` para asignarles
+//! una salida fija. Esa función toma la puerta accesible de menor peso de cada
+//! tipo. Cuando hay dos candidatas, `main_exit_probability` pondera la razón
+//! entre el peso de emergencia y el principal, con una probabilidad del 70 %
+//! para la principal si coinciden. Para cada persona, tres Bernoulli determinan
+//! el número de acciones X y el retardo de 103 + 58 X segundos. Los finales de
+//! reacción se ordenan para incorporar a cada persona cuando le corresponde.
+//!
+//! ## Sucesos y encaminamiento
+//!
+//! `update` procesa en orden los finales de reacción, las llegadas a puertas y
+//! los cruces que ocurren hasta el instante solicitado. Al terminar el recorrido
+//! de una sala, sortea el tiempo de paso en la puerta. Tras cruzarla, la persona
+//! se incorpora a la sala siguiente o queda evacuada con su tiempo exacto.
+//!
+//! `start_services` recorre las colas en orden de llegada. Para cada ocupante
+//! elige la puerta libre que deja el menor peso restante de las que reducen el
+//! coste hacia su salida asignada. El descenso de peso evita los ciclos. Si una
+//! persona queda bloqueada, sigue esperando y se examina a quienes vienen detrás
+//! para aprovechar otras puertas libres. Cada puerta tiene una sola plaza
+//! compartida entre sus extremos, reservada desde que comienza el recorrido.
+//!
+//! `get_persons`, `rooms` y `doors` exponen consultas del estado y la topología
+//! para capturar fotogramas, dibujar el grafo y calcular el resumen. Las pruebas
+//! cubren los pesos, el sorteo según la distancia, las plazas en paralelo y el
+//! respeto de la salida asignada cuando otra está libre.
+
 use super::entitys::{Location, Person};
-use super::resources::Door;
-use rand::Rng;
+use super::resources::{Door, DoorKind, Room};
 use rand::RngExt;
-use rand::distr::slice::Choose;
-use serde::Serialize;
-use serde_toml;
-use std::any::type_name;
-use std::arch::x86_64::_MM_ROUND_MASK;
-use std::cmp::min;
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::fs;
-use std::fs::exists;
-use std::io::Error;
-use strum::EnumCount;
-#[derive(EnumCount)]
-pub enum ConnectionTypes {
-    EmergencyDoor = 1,
-    Door = 2,
-    Stairs = 3,
+use std::collections::{HashMap, VecDeque};
+
+/// Servicio de una persona reservado en una puerta.
+#[derive(Clone, Copy)]
+struct Service {
+    /// Persona que ocupa la plaza.
+    person_id: u32,
+    /// Sala que recibirá a la persona, o exterior si no hay destino interior.
+    destination: Option<usize>,
+    /// Hora del siguiente suceso del servicio, en segundos desde la alarma.
+    time: f64,
+    /// Indica que el próximo suceso es la llegada a la puerta tras recorrer la sala.
+    crossing_room: bool,
 }
 
-pub struct Connection {
-    connection_type: ConnectionTypes,
-    capacity: u32,
-    queue: VecDeque<u32>,
-}
-
-impl Connection {
-    pub fn new(connection_type: ConnectionTypes, capacity: u32) -> Self {
-        Self {
-            connection_type,
-            capacity,
-            queue: VecDeque::new(),
-        }
-    }
-
-    pub fn get_type(&self) -> &ConnectionTypes {
-        &self.connection_type
-    }
-
-    pub fn get_capacity(&self) -> u32 {
-        self.capacity
-    }
-}
-/// Capacidad  máxima de las conexiones
-fn max_capacity(connections: &[Connection]) -> u32 {
-    connections
-        .iter()
-        .map(|connection| connection.capacity)
-        .max()
-        .unwrap_or(0)
-}
-
-//un edificio es un conjunto de pisos
-//
+/// Edificio y estado mutable de una réplica.
 pub struct Building {
-    adjacency_matrix: Vec<Vec<Option<usize>>>, //> Cada nodo representa una habitación , los pesos representan (id conexion )
+    /// Salas, identificadas por su posición en el vector.
+    rooms: Vec<Room>,
+    /// Nodos de puerta, identificados por su posición en el vector.
+    doors: Vec<Door>,
+    /// Lista de puertas incidentes para cada sala.
+    room_doors: Vec<Vec<usize>>,
+    /// Cola de personas listas para caminar, por sala y orden de llegada.
     room_queues: Vec<VecDeque<u32>>,
-    connections: Vec<Connection>,
-
-    people_by_id: HashMap<u32, Person>, //> Personas
-    exit_rooms: Vec<usize>,
-    min_exit_costs: Vec<u32>, // Representa el coste (logitud + conexiones) de los nodos (Este valos es estático en toda la simulación por eso se calcula ahora)
+    /// Servicio activo de cada puerta, si está ocupada.
+    services: Vec<Option<Service>>,
+    /// Ocupantes de la réplica, indexados por identificador.
+    people_by_id: HashMap<u32, Person>,
+    /// Pesos estáticos indexados por puerta objetivo y sala de origen.
+    door_costs: Vec<Vec<f64>>,
+    /// Finales de reacción pendientes, ordenados por instante e identificador.
+    reactions: VecDeque<(u64, u32)>,
+    /// Reloj en segundos, con fracciones para los sucesos entre fotogramas.
+    time: f64,
 }
 
 impl Building {
-    pub fn new(
-        adjacency_matrix: Vec<Vec<Option<usize>>>,
-        connections: Vec<Connection>,
-        exit_rooms: &[usize],
-    ) -> Result<Self, String> {
-        //Validar la matriz de adyacencia del grafo
-        //
-        Self::validate_building(&adjacency_matrix, &connections, exit_rooms)?;
-
-        let room_count = adjacency_matrix.len();
-        let mut building = Self {
-            adjacency_matrix,
-            room_queues: vec![VecDeque::new(); room_count],
-            connections,
-            people_by_id: HashMap::new(),
-            exit_rooms: exit_rooms.to_vec(),
-            min_exit_costs: Vec::new(),
-        };
-
-        building.min_exit_costs = building.calculate_exit_lengths();
-
-        Ok(building)
-
-        //Test de grafo conexo
-        //
-    }
-
-    /// Obtener la lontigud de la salida para cada nodo
-    /// Es la suma del coste de las conexiones más la de la cantidad de nodos
-    fn calculate_exit_lengths(&self) -> Vec<u32> {
-        let mut min_exit_costs = vec![u32::MAX; self.adjacency_matrix.len()];
-        let mut visited = vec![false; self.adjacency_matrix.len()];
-        let max_connection_capacity = max_capacity(&self.connections);
-
-        for current_room in 0..self.adjacency_matrix.len() {
-            min_exit_costs[current_room] = Self::searching(
-                &self.adjacency_matrix,
-                current_room,
-                0,
-                &mut visited,
-                &self.exit_rooms,
-                &self.connections,
-                max_connection_capacity,
+    pub fn new(rooms: Vec<Room>, doors: Vec<Door>) -> Result<Self, String> {
+        if rooms.is_empty()
+            || rooms.iter().any(|room| {
+                let duration = room.traversal_time();
+                !duration.is_finite() || duration < 0.0
+            })
+        {
+            return Err(
+                "Se necesitan salas con tiempos de recorrido finitos y no negativos".into(),
             );
         }
 
-        min_exit_costs
+        let mut room_doors = vec![Vec::new(); rooms.len()];
+        for (id, door) in doors.iter().enumerate() {
+            if door.room >= rooms.len() {
+                return Err(format!("Sala de origen inválida en la puerta {id}"));
+            }
+            room_doors[door.room].push(id);
+            match (door.kind, door.other_room) {
+                (DoorKind::Interior, Some(other)) if other < rooms.len() && other != door.room => {
+                    room_doors[other].push(id);
+                }
+                (DoorKind::MainExit | DoorKind::EmergencyExit, None) => {}
+                _ => return Err(format!("Destino inválido en la puerta {id}")),
+            }
+        }
+
+        let mut building = Self {
+            room_queues: vec![VecDeque::new(); rooms.len()],
+            services: vec![None; doors.len()],
+            rooms,
+            doors,
+            room_doors,
+            people_by_id: HashMap::new(),
+            door_costs: Vec::new(),
+            reactions: VecDeque::new(),
+            time: 0.0,
+        };
+        building.door_costs = (0..building.doors.len())
+            .map(|door| building.calculate_door_costs(door))
+            .collect();
+        if (0..building.rooms.len()).any(|room| {
+            !building.doors.iter().enumerate().any(|(id, door)| {
+                door.other_room.is_none() && building.door_costs[id][room].is_finite()
+            })
+        }) {
+            return Err("Todas las salas deben tener un camino al exterior".into());
+        }
+        Ok(building)
     }
 
-    fn searching(
-        adjacency_matrix: &[Vec<Option<usize>>],
-        current_room: usize,
-        accumulated_cost: u32,
-        visited: &mut [bool],
-        exit_rooms: &[usize],
-        connections: &[Connection],
-        max_connection_capacity: u32,
-    ) -> u32 {
-        if exit_rooms.contains(&current_room) {
-            return accumulated_cost;
-        }
-        visited[current_room] = true;
-        let mut min_cost = u32::MAX;
-        for neighbor_room in 0..adjacency_matrix.len() {
-            if let Some(connection_id) = adjacency_matrix[current_room][neighbor_room]
-                && !visited[neighbor_room]
-            {
-                min_cost = min(
-                    min_cost,
-                    //Se suma 1 de la habitación y lo demás de es dela conexión
-                    Self::searching(
-                        adjacency_matrix,
-                        neighbor_room,
-                        accumulated_cost
-                            + (max_connection_capacity - connections[connection_id].capacity)
-                            + 1,
-                        visited,
-                        exit_rooms,
-                        connections,
-                        max_connection_capacity,
-                    ),
-                );
-            }
-        }
-
-        visited[current_room] = false;
-        min_cost
-    }
-    ///BFS para comprobar el grafo
-    fn validate_building(
-        adjacency_matrix: &[Vec<Option<usize>>],
-        connections: &[Connection],
-        exit_rooms: &[usize],
-    ) -> Result<(), String> {
-        let node_count = adjacency_matrix.len();
-        if node_count == 0 {
-            return Err("El grafo tiene longitud 0 de matriz".to_string());
-        }
-        if exit_rooms.is_empty() {
-            return Err("El grafo tiene que tener al menos una salida".to_string());
-        }
-
-        // if exit_rooms.iter().for_each();
-        if exit_rooms.iter().any(|&room_id| room_id >= node_count) {
-            return Err("El grafo contiene una salida que no es una habitación válida".to_string());
-        }
-
-        let mut visited = vec![false; node_count]; // Nodos visitados Y DENTRO DE LAS CLAVES DEL HASHMAP
-        let mut queue = VecDeque::new();
-
-        for row in adjacency_matrix {
-            if node_count != row.len() {
-                return Err("La matriz del grafo de adyacencia no es cuadrada".to_string());
-            }
-        }
-
-        let mut used_connections = HashSet::new();
-        for current_room in 0..node_count {
-            for neighbor_room in 0..node_count {
-                if adjacency_matrix[current_room][neighbor_room]
-                    != adjacency_matrix[neighbor_room][current_room]
-                {
-                    return Err("La matriz del grafo no dirigido debe ser simétrica".to_string());
-                }
-
-                if let Some(connection_id) = adjacency_matrix[current_room][neighbor_room] {
-                    let Some(connection) = connections.get(connection_id) else {
-                        return Err(format!("Índice de conexión {} no válido", connection_id));
-                    };
-                    if connection.capacity == 0 {
-                        return Err(format!(
-                            "La conexión {} tiene capacidad cero",
-                            connection_id
-                        ));
-                    }
-                    if current_room == neighbor_room {
-                        return Err("Una conexión debe unir dos habitaciones distintas".to_string());
-                    }
-                    if current_room < neighbor_room && !used_connections.insert(connection_id) {
-                        return Err(format!(
-                            "La conexión {} está asignada a más de un par de habitaciones",
-                            connection_id
-                        ));
-                    }
-                }
-            }
-        }
-
-        queue.push_back(0);
-        visited[0] = true;
-
-        while let Some(current_room) = queue.pop_front() {
-            for neighbor_room in 0..node_count {
-                if adjacency_matrix[current_room][neighbor_room].is_none() {
-                    // No tiene conexión , continuar con el grafo
-                    continue;
-                }
-
-                if !visited[neighbor_room] {
-                    visited[neighbor_room] = true;
-                    queue.push_back(neighbor_room);
-                }
-            }
-        }
-
-        if visited.iter().all(|&v| v) {
-            Ok(())
+    fn destination(&self, door_id: usize, room_id: usize) -> Option<usize> {
+        let door = &self.doors[door_id];
+        if door.room == room_id {
+            door.other_room
         } else {
-            Err("El grafo no es conexo".to_string())
+            Some(door.room)
         }
     }
-    ///Cargar las personas dentro del edificio con una distribución uniforme TODO , PENDIENTE DE ADMINTIR MEJORA
+
+    /// Dijkstra inverso desde una puerta, con tiempo de recorrido y un segundo
+    /// de coste fijo por cruce. Ese coste mantiene el descenso incluso en salas de longitud cero.
+    fn calculate_door_costs(&self, door_id: usize) -> Vec<f64> {
+        let mut costs = vec![f64::INFINITY; self.rooms.len()];
+        let mut visited = vec![false; self.rooms.len()];
+        let door = &self.doors[door_id];
+        costs[door.room] = self.rooms[door.room].traversal_time() + 1.0;
+        if let Some(other) = door.other_room {
+            costs[other] = self.rooms[other].traversal_time() + 1.0;
+        }
+
+        while let Some(room) = (0..costs.len())
+            .filter(|&room| !visited[room] && costs[room].is_finite())
+            .min_by(|&a, &b| costs[a].total_cmp(&costs[b]))
+        {
+            visited[room] = true;
+            for &door in &self.room_doors[room] {
+                if let Some(neighbor) = self.destination(door, room) {
+                    let cost = costs[room] + self.rooms[neighbor].traversal_time() + 1.0;
+                    costs[neighbor] = costs[neighbor].min(cost);
+                }
+            }
+        }
+        costs
+    }
+
     pub fn load_persons(&mut self, person_count: u32) {
         self.people_by_id.clear();
-        for room_queue in &mut self.room_queues {
-            room_queue.clear();
+        self.time = 0.0;
+        self.services.fill(None);
+        for queue in &mut self.room_queues {
+            queue.clear();
         }
-        for connection in &mut self.connections {
-            connection.queue.clear();
+        for door in &mut self.doors {
+            door.reset();
         }
 
-        let starting_rooms: Vec<usize> = (0..self.room_queues.len())
-            .filter(|room_id| !self.exit_rooms.contains(room_id))
-            .collect();
         let mut rng = rand::rng();
+        let mut reactions = Vec::new();
         for person_id in 0..person_count {
-            let room_id = if starting_rooms.is_empty() {
-                self.exit_rooms[0]
-            } else {
-                starting_rooms[rng.random_range(0..starting_rooms.len())]
-            };
-            let mut person = Person::new(person_id, room_id);
-            if self.exit_rooms.contains(&room_id) {
-                person.set_inactive();
-            } else {
-                self.room_queues[room_id].push_back(person_id);
+            let room = rng.random_range(0..self.rooms.len());
+            let exit = self.choose_exit(room, &mut rng);
+            let actions = [0.46, 0.16, 0.06]
+                .into_iter()
+                .filter(|&probability| rng.random_bool(probability))
+                .count() as u64;
+            let reaction_delay = 103 + 58 * actions;
+            reactions.push((reaction_delay, person_id));
+            self.people_by_id.insert(
+                person_id,
+                Person::new(person_id, room, exit, reaction_delay),
+            );
+        }
+        reactions.sort_unstable();
+        self.reactions = reactions.into();
+    }
+
+    /// Sortea el tipo de salida y fija la puerta más cercana de ese tipo.
+    fn choose_exit(&self, room: usize, rng: &mut impl RngExt) -> usize {
+        let nearest = |kind| {
+            self.doors
+                .iter()
+                .enumerate()
+                .filter(|(id, door)| door.kind == kind && self.door_costs[*id][room].is_finite())
+                .map(|(id, _)| (id, self.door_costs[id][room]))
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+        };
+        match (
+            nearest(DoorKind::MainExit),
+            nearest(DoorKind::EmergencyExit),
+        ) {
+            (Some((main, main_cost)), Some((emergency, emergency_cost))) => {
+                if rng.random_bool(main_exit_probability(main_cost, emergency_cost)) {
+                    main
+                } else {
+                    emergency
+                }
             }
-            self.people_by_id.insert(person_id, person);
+            (Some((exit, _)), None) | (None, Some((exit, _))) => exit,
+            (None, None) => unreachable!("El constructor valida el acceso al exterior"),
         }
     }
-    /// Esta función está pensada para ejecutarse al inicio de la simulación
+
     pub fn get_persons(&self) -> Vec<&Person> {
         self.people_by_id.values().collect()
     }
 
-    pub fn get_adjacency_matrix(&self) -> &[Vec<Option<usize>>] {
-        &self.adjacency_matrix
+    pub fn rooms(&self) -> &[Room] {
+        &self.rooms
     }
 
-    pub fn get_exit_rooms(&self) -> &[usize] {
-        &self.exit_rooms
-    }
-
-    pub fn get_connections(&self) -> &[Connection] {
-        &self.connections
-    }
-
-    ///Obtener las personas que están activas
-    fn get_active_persons(&self) -> Vec<&Person> {
-        self.people_by_id
-            .values()
-            .filter(|person| person.is_active())
-            .collect()
-    }
-
-    /// El coste será la suma de la cola que hay en una interesección
-    /// junto con la longitud de la salida , es un greedy por lo que se escogerá el camino con menor coste
-    pub fn get_cost_vec(&self) -> Vec<u32> {
-        Self::calculate_exit_lengths(&self)
-            .into_iter()
-            .map(|exit_cost| exit_cost + self.room_queues.len() as u32)
-            .collect()
+    pub fn doors(&self) -> &[Door] {
+        &self.doors
     }
 
     pub fn update(&mut self, simulation_time: u64) {
-        let exit_costs = self.get_cost_vec();
-        let active_people = self.get_active_persons();
-        //1. CONEXIONES
-        //Primero las personas en las conexiones a los nodos
-        for connection in &mut self.connections {
-            for _ in 0..connection.capacity {
-                // Se supone que aquí se carga toda la conexión IMPORTATNE
-                //Repetir el bucle en función del tipo de conexión
-                // ej las de tipo 2 echarán a dos personas de su cola
-                let Some(person_id) = connection.queue.pop_front() else {
+        while let Some(time) = self
+            .services
+            .iter()
+            .flatten()
+            .map(|service| service.time)
+            .chain(self.reactions.front().map(|&(time, _)| time as f64))
+            .min_by(f64::total_cmp)
+            .filter(|&time| time <= simulation_time as f64)
+        {
+            self.time = time;
+            while let Some(&(reaction_time, id)) = self.reactions.front() {
+                if reaction_time as f64 != time {
                     break;
-                };
-
-                let Some(person) = self.people_by_id.get_mut(&person_id) else {
+                }
+                self.reactions.pop_front();
+                if let Location::Room(room) = self.people_by_id[&id].location() {
+                    self.room_queues[room].push_back(id);
+                }
+            }
+            for (door_id, slot) in self.services.iter_mut().enumerate() {
+                let Some(service) = slot.filter(|service| service.time == time) else {
                     continue;
                 };
-
-                if let Location::Connection { to, .. } = person.get_localtion() {
-                    if self.exit_rooms.contains(&to) {
-                        person.set_inactive();
+                let person = self.people_by_id.get_mut(&service.person_id).unwrap();
+                if service.crossing_room {
+                    person.set_door(door_id);
+                    *slot = Some(Service {
+                        time: self.doors[door_id].next_departure(time),
+                        crossing_room: false,
+                        ..service
+                    });
+                } else {
+                    self.doors[door_id].record_departure(time);
+                    *slot = None;
+                    if let Some(room) = service.destination {
+                        person.set_room(room);
+                        self.room_queues[room].push_back(service.person_id);
                     } else {
-                        person.set_room(to);
-                        self.room_queues[to].push_back(person.get_id());
+                        person.evacuate(time);
                     }
-                } else {
-                    println!("ERROR");
                 }
             }
+            self.start_services();
         }
-        //2. HABITACIONES
-        //Luegp personas en los nodos
-        for current_room in 0..self.adjacency_matrix.len() {
-            //Por cada nodo , obtener el menor coste, las personas se dirigirán
-            let mut min_cost = u32::MAX;
-            let mut next_room = None;
-            for (neighbor_room, &connection_id) in
-                self.adjacency_matrix[current_room].iter().enumerate()
-            {
-                let Some(connection_id) = connection_id else {
+        self.time = simulation_time as f64;
+    }
+
+    fn start_services(&mut self) {
+        for room in 0..self.rooms.len() {
+            let mut waiting = VecDeque::new();
+            while let Some(person_id) = self.room_queues[room].pop_front() {
+                let exit = self.people_by_id[&person_id].exit();
+                let costs = &self.door_costs[exit];
+                let next_door = self.room_doors[room]
+                    .iter()
+                    .copied()
+                    .filter(|&door| self.services[door].is_none())
+                    .filter_map(|door| {
+                        let destination = self.destination(door, room);
+                        let cost = match destination {
+                            Some(next) if costs[next] < costs[room] => costs[next],
+                            None if door == exit => 0.0,
+                            _ => return None,
+                        };
+                        Some((door, destination, cost))
+                    })
+                    .min_by(|a, b| a.2.total_cmp(&b.2));
+                let Some((door, destination, _)) = next_door else {
+                    waiting.push_back(person_id);
                     continue;
                 };
-                //Distancia desde el nodo a la salida
-                let exit_cost = self.min_exit_costs[neighbor_room];
-                if exit_cost == u32::MAX {
-                    continue;
-                }
-
-                let candidate_cost = exit_cost
-                    + self.room_queues[neighbor_room].len() as u32
-                    + self.connections[connection_id].queue.len() as u32;
-
-                if candidate_cost < min_cost {
-                    min_cost = candidate_cost;
-                    next_room = Some(neighbor_room);
-                }
+                self.services[door] = Some(Service {
+                    person_id,
+                    destination,
+                    time: self.time + self.rooms[room].traversal_time(),
+                    crossing_room: true,
+                });
             }
-            //Un vez determinado el coste se llena la pila de la conexión
-            // AQUI SE DESCARGA TODA LA CONEXIÓN
-            let Some(next_room) = next_room else {
-                continue;
-            };
-            let Some(connection_id) = self.adjacency_matrix[current_room][next_room] else {
-                continue;
-            };
-            for _ in 0..self.connections[connection_id].capacity {
-                //Vaciar la pila
-                if let Some(person_id) = self.room_queues[current_room].pop_front() {
-                    if let Some(person) = self.people_by_id.get_mut(&person_id) {
-                        person.set_connection(current_room, next_room);
-                        self.connections[connection_id].queue.push_back(person_id);
-                    }
-                } else {
-                    break; // Ya no quedaría más gente en la pila
-                }
-            }
+            self.room_queues[room] = waiting;
         }
+    }
+}
+
+/// Pondera el 70 % de referencia por la razón entre los costes de emergencia y principal.
+fn main_exit_probability(main_cost: f64, emergency_cost: f64) -> f64 {
+    let ratio = emergency_cost / main_cost;
+    1.0 / (1.0 + (0.3 / 0.7) / ratio)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::resources::RoomKind;
+
+    #[test]
+    fn probability_favors_the_shorter_route_and_keeps_equal_cost_baseline() {
+        assert!((main_exit_probability(10.0, 10.0) - 0.7).abs() < 1e-12);
+        assert!(main_exit_probability(5.0, 10.0) > 0.7);
+        assert!(main_exit_probability(10.0, 5.0) < 0.7);
+    }
+
+    #[test]
+    fn waits_for_assigned_exit_when_the_other_exit_is_free() {
+        let mut building = Building::new(
+            vec![Room::new(RoomKind::Room, 12.0)],
+            vec![
+                Door::new(DoorKind::MainExit, 0, None),
+                Door::new(DoorKind::EmergencyExit, 0, None),
+            ],
+        )
+        .unwrap();
+
+        for person in 0..2 {
+            building
+                .people_by_id
+                .insert(person, Person::new(person, 0, 0, 103));
+            building.reactions.push_back((103, person));
+        }
+        building.update(103);
+        assert!(building.services[0].is_some());
+        assert!(building.services[1].is_none());
+        assert_eq!(building.room_queues[0].front(), Some(&1));
+    }
+
+    #[test]
+    fn dijkstra_and_greedy_use_the_selected_exit_and_parallel_doors() {
+        let mut building = Building::new(
+            vec![
+                Room::new(RoomKind::Room, 12.0),
+                Room::new(RoomKind::Room, 12.0),
+                Room::new(RoomKind::Stairs, 44.0),
+            ],
+            vec![
+                Door::new(DoorKind::Interior, 0, Some(1)),
+                Door::new(DoorKind::Interior, 0, Some(2)),
+                Door::new(DoorKind::MainExit, 1, None),
+                Door::new(DoorKind::EmergencyExit, 2, None),
+            ],
+        )
+        .unwrap();
+        assert_eq!(building.door_costs[2][0], 22.0);
+        assert_eq!(building.door_costs[3][0], 112.0);
+
+        for (person, exit) in [(0, 2), (1, 3)] {
+            building
+                .people_by_id
+                .insert(person, Person::new(person, 0, exit, 103));
+            building.reactions.push_back((103, person));
+        }
+        building.update(102);
+        assert!(building.services.iter().all(Option::is_none));
+        building.update(103);
+        assert_eq!(building.services[0].unwrap().person_id, 0);
+        assert_eq!(building.services[1].unwrap().person_id, 1);
+        assert!(
+            building
+                .people_by_id
+                .values()
+                .all(|person| person.location() == Location::Room(0))
+        );
+        building.update(10_000);
+        assert!(
+            building
+                .people_by_id
+                .values()
+                .all(|person| person.evacuated_at().is_some())
+        );
+        let result = crate::result::SimulationResult::from_building(&building).unwrap();
+        assert_eq!(result.exits[0].evacuated, 1);
+        assert_eq!(result.exits[1].evacuated, 1);
     }
 }

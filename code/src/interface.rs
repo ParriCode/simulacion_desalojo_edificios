@@ -1,18 +1,57 @@
+//! # Reproducción, dibujo del grafo y resultados
+//!
+//! `run` contiene el bucle de Macroquad. Lee el teclado y el ratón, dibuja el
+//! fotograma seleccionado y permite alternar entre el grafo y el resumen. Trabaja
+//! sobre el historial ya calculado. `Playback::new` establece los límites de la
+//! reproducción. `seek` mueve el cursor y pausa, `toggle` cambia entre reproducción
+//! y pausa, y `advance` transforma el tiempo real transcurrido en avances del
+//! historial según la velocidad seleccionada.
+//!
+//! `room_layout` recorre el grafo en anchura desde las salidas y organiza las
+//! salas en columnas según el número de cruces. Así las salidas quedan a la derecha.
+//! `door_layout` sitúa las puertas interiores entre sus salas, separa las
+//! conexiones paralelas y reserva el extremo derecho para las salidas.
+//! `draw_graph` usa esas posiciones para trazar las conexiones y resalta las
+//! puertas ocupadas. `draw_person` representa a un ocupante e identifica a la
+//! persona bajo el puntero. `draw_people_grid` ajusta el tamaño y la separación
+//! de los símbolos al espacio de la sala. `draw_outside` reúne a los evacuados
+//! del fotograma actual.
+//!
+//! `draw_header` indica el instante, el estado de la reproducción y los
+//! recuentos. `draw_controls` gestiona los botones de navegación y velocidad,
+//! y `draw_timeline` permite buscar instantes arrastrando el cursor.
+//! `draw_results` presenta las métricas finales, el desglose por puerta y el
+//! estado de la exportación. `button` comparte el dibujo y la detección de
+//! clics. `centered_text` y `right_text` calculan la posición horizontal a partir
+//! del ancho del texto para mantener consistentes las alineaciones.
+//!
+//! Las pruebas verifican la colocación de las puertas del ejemplo y que los
+//! controles respetan los límites del historial al recorrerlo o reiniciarlo.
+
 use crate::model::entitys::Location;
-use crate::model::system::ConnectionTypes;
+use crate::model::resources::RoomKind;
+use crate::model::system::Building;
+use crate::result::SimulationResult;
 use crate::simulation::{PersonState, Simulation, SimulationFrame};
 use macroquad::prelude::*;
+use std::collections::{HashMap, VecDeque};
 
 const OUTLINE: Color = Color::new(0.36, 0.38, 0.40, 1.0);
 const MUTED: Color = Color::new(0.60, 0.62, 0.64, 1.0);
 const ACCENT: Color = Color::new(1.0, 0.84, 0.15, 1.0);
 const SPEEDS: [f32; 4] = [0.5, 1.0, 2.0, 4.0];
 
+/// Estado de la reproducción del historial ya calculado.
 struct Playback {
+    /// Índice del fotograma visible.
     frame: usize,
+    /// Último índice disponible para la navegación.
     last_frame: usize,
+    /// Indica si el reloj de reproducción avanza.
     playing: bool,
+    /// Segundos de reproducción pendientes de convertir en fotogramas.
     accumulator: f32,
+    /// Índice del multiplicador elegido en SPEEDS.
     speed: usize,
 }
 
@@ -59,12 +98,23 @@ impl Playback {
     }
 }
 
-pub async fn run(simulation: &Simulation) {
+pub async fn run(simulation: &Simulation, result: &SimulationResult, csv_status: &str) {
     let frames = simulation.frames();
     let mut playback = Playback::new(frames.len());
     let mut dragging_timeline = false;
+    let mut show_results = false;
+    let mut exit_offset = 0;
 
     loop {
+        if show_results {
+            clear_background(BLACK);
+            if draw_results(result, csv_status, &mut exit_offset) || is_key_pressed(KeyCode::Escape)
+            {
+                show_results = false;
+            }
+            next_frame().await;
+            continue;
+        }
         if is_key_pressed(KeyCode::Escape) {
             break;
         }
@@ -87,6 +137,14 @@ pub async fn run(simulation: &Simulation) {
 
         clear_background(BLACK);
         draw_controls(&mut playback);
+        if button(
+            "Ver resultados",
+            Rect::new(448.0, screen_height() - 151.0, 152.0, 36.0),
+        ) {
+            playback.playing = false;
+            dragging_timeline = false;
+            show_results = true;
+        }
         draw_timeline(&mut playback, &mut dragging_timeline);
 
         let frame = &frames[playback.frame];
@@ -99,10 +157,55 @@ pub async fn run(simulation: &Simulation) {
     }
 }
 
+fn draw_results(result: &SimulationResult, csv_status: &str, offset: &mut usize) -> bool {
+    draw_text("RESULTADOS DE EVACUACIÓN", 48.0, 58.0, 32.0, WHITE);
+    let lines = [
+        format!("Evacuados: {} / {}", result.evacuated, result.population),
+        format!("T95: {:.2} s", result.t95),
+        format!("T100: {:.2} s", result.t100),
+        format!(
+            "Tiempo medio de evacuación: {:.2} s",
+            result.mean_evacuation
+        ),
+        format!("Retardo medio de reacción: {:.2} s", result.mean_reaction),
+    ];
+    for (row, line) in lines.iter().enumerate() {
+        draw_text(line, 48.0, 110.0 + row as f32 * 32.0, 23.0, WHITE);
+    }
+
+    draw_text("Evacuados por puerta", 48.0, 298.0, 23.0, ACCENT);
+    let rows = ((screen_height() - 426.0) / 28.0).max(1.0) as usize;
+    let max_offset = result.exits.len().saturating_sub(rows);
+    let (_, scroll) = mouse_wheel();
+    *offset = offset
+        .saturating_add_signed(-scroll.signum() as isize)
+        .min(max_offset);
+    for (row, exit) in result.exits.iter().skip(*offset).take(rows).enumerate() {
+        draw_text(
+            &format!(
+                "Puerta {} · {} · {}",
+                exit.door,
+                exit.kind.label(),
+                exit.evacuated
+            ),
+            48.0,
+            328.0 + row as f32 * 28.0,
+            21.0,
+            WHITE,
+        );
+    }
+
+    draw_text(csv_status, 48.0, screen_height() - 89.0, 18.0, MUTED);
+    button(
+        "Volver",
+        Rect::new(48.0, screen_height() - 62.0, 100.0, 36.0),
+    )
+}
+
 fn draw_header(frame: &SimulationFrame, total_time: u64, playback: &Playback) {
     draw_text("EVACUACIÓN", 48.0, 51.0, 32.0, WHITE);
     draw_text(
-        "Habitaciones y conexiones · cada cuadrado amarillo es una persona",
+        "Rectángulos: salas · círculos: puertas · amarillo: personas y salidas",
         48.0,
         80.0,
         18.0,
@@ -117,7 +220,7 @@ fn draw_header(frame: &SimulationFrame, total_time: u64, playback: &Playback) {
     };
     right_text(state, screen_width() - 48.0, 51.0, 18.0, ACCENT);
     draw_text(
-        &format!("Instante {} / {} u.t.", frame.time, total_time),
+        &format!("Instante {} / {} s", frame.time, total_time),
         48.0,
         125.0,
         24.0,
@@ -142,104 +245,144 @@ fn draw_header(frame: &SimulationFrame, total_time: u64, playback: &Playback) {
     );
 }
 
-fn room_layout(room_count: usize, area: Rect) -> Vec<Rect> {
-    let columns = if room_count <= 4 {
-        room_count
-    } else {
-        (room_count as f32).sqrt().ceil() as usize
+/// Coloca las salas por número de cruces hasta la salida más cercana.
+fn room_layout(building: &Building, area: Rect) -> Vec<Rect> {
+    let count = building.rooms().len();
+    let mut neighbors = vec![Vec::new(); count];
+    let mut levels = vec![None; count];
+    let mut pending = VecDeque::new();
+
+    for door in building.doors() {
+        if let Some(other) = door.other_room {
+            neighbors[door.room].push(other);
+            neighbors[other].push(door.room);
+        } else if levels[door.room].is_none() {
+            levels[door.room] = Some(0);
+            pending.push_back(door.room);
+        }
     }
-    .max(1);
-    let rows = room_count.div_ceil(columns).max(1);
-    let cell_width = area.w / columns as f32;
-    let cell_height = area.h.max(120.0) / rows as f32;
-    let width = (cell_width * 0.60).clamp(60.0, 194.0);
-    let height = (cell_height * 0.70).clamp(90.0, 176.0);
-    (0..room_count)
-        .map(|room| {
-            let center = vec2(
-                area.x + cell_width * ((room % columns) as f32 + 0.5),
-                area.y + cell_height * ((room / columns) as f32 + 0.5),
-            );
-            Rect::new(
-                center.x - width / 2.0,
-                center.y - height / 2.0,
-                width,
-                height,
-            )
-        })
-        .collect()
-}
 
-fn draw_graph(simulation: &Simulation, frame: &SimulationFrame, area: Rect) {
-    let building = simulation.building();
-    let matrix = building.get_adjacency_matrix();
-    let rooms = room_layout(matrix.len(), area);
-
-    for from in 0..matrix.len() {
-        for to in (from + 1)..matrix.len() {
-            let Some(connection_id) = matrix[from][to] else {
-                continue;
-            };
-            let start = rooms[from].center();
-            let end = rooms[to].center();
-            draw_line(start.x, start.y, end.x, end.y, 34.0, OUTLINE);
-            draw_line(start.x, start.y, end.x, end.y, 31.0, BLACK);
-            let center = (start + end) / 2.0;
-            let connection = &building.get_connections()[connection_id];
-            let connection_type = match connection.get_type() {
-                ConnectionTypes::Door => "Puerta",
-                ConnectionTypes::EmergencyDoor => "Emerg.",
-                ConnectionTypes::Stairs => "Escalera",
-            };
-            let label = format!("{} · c{}", connection_type, connection.get_capacity());
-            if (end.x - start.x).abs() < 1.0 {
-                draw_text(&label, center.x + 24.0, center.y + 5.0, 15.0, MUTED);
-            } else {
-                centered_text(&label, center.x, center.y - 27.0, 15.0, MUTED);
-            }
-            let people: Vec<_> = frame.people.iter().filter(|person| {
-                matches!(person.location, Location::Connection { from: a, to: b } if (a == from && b == to) || (a == to && b == from))
-            }).collect();
-            let direction = (end - start).normalize_or_zero();
-            let normal = vec2(-direction.y, direction.x);
-            let columns = people.len().clamp(1, 5);
-            let rows = people.len().div_ceil(columns);
-            for (index, person) in people.iter().enumerate() {
-                let along = ((index % columns) as f32 - (columns - 1) as f32 / 2.0) * 15.0;
-                let across =
-                    ((index / columns) as f32 - rows.saturating_sub(1) as f32 / 2.0) * 15.0;
-                draw_person(
-                    center + direction * along + normal * across,
-                    10.0,
-                    person.id,
-                );
+    let mut columns = vec![Vec::new()];
+    while let Some(room) = pending.pop_front() {
+        let level = levels[room].unwrap();
+        if level == columns.len() {
+            columns.push(Vec::new());
+        }
+        columns[level].push(room);
+        for &neighbor in &neighbors[room] {
+            if levels[neighbor].is_none() {
+                levels[neighbor] = Some(level + 1);
+                pending.push_back(neighbor);
             }
         }
     }
 
-    for (room_id, room) in rooms.iter().enumerate() {
-        let exit = building.get_exit_rooms().contains(&room_id);
-        draw_rectangle(room.x, room.y, room.w, room.h, BLACK);
-        draw_rectangle_lines(
-            room.x,
-            room.y,
-            room.w,
-            room.h,
-            2.0,
-            if exit { ACCENT } else { OUTLINE },
-        );
-        let title = if exit {
-            format!("SALIDA · {}", room_id)
-        } else {
-            format!("HABITACIÓN · {}", room_id)
+    let column_width = area.w / (columns.len() as f32 + 0.65);
+    let mut rooms = vec![Rect::default(); count];
+    for (column, ids) in columns.iter().rev().enumerate() {
+        let row_height = area.h / ids.len() as f32;
+        let width = (column_width * 0.60).min(178.0);
+        let height = (row_height * 0.57).min(106.0);
+        for (row, &id) in ids.iter().enumerate() {
+            let x = area.x + (column as f32 + 0.5) * column_width;
+            let y = area.y + (row as f32 + 0.5) * row_height;
+            rooms[id] = Rect::new(x - width / 2.0, y - height / 2.0, width, height);
+        }
+    }
+    rooms
+}
+
+/// Centra las puertas interiores sobre sus enlaces y separa las puertas paralelas.
+fn door_layout(building: &Building, rooms: &[Rect], area: Rect) -> Vec<Vec2> {
+    let mut groups = HashMap::<_, Vec<usize>>::new();
+    for (id, door) in building.doors().iter().enumerate() {
+        let key = match door.other_room {
+            Some(other) => (door.room.min(other), Some(door.room.max(other))),
+            None => (door.room, None),
         };
-        draw_text(
-            &title,
-            room.x + 14.0,
-            room.y + 26.0,
-            18.0,
-            if exit { ACCENT } else { WHITE },
+        groups.entry(key).or_default().push(id);
+    }
+
+    let mut positions = vec![Vec2::ZERO; building.doors().len()];
+    for ((room, other), ids) in groups {
+        let start = rooms[room].center();
+        let (center, perpendicular) = if let Some(other) = other {
+            let end = rooms[other].center();
+            let direction = (end - start).normalize_or_zero();
+            ((start + end) / 2.0, vec2(-direction.y, direction.x))
+        } else {
+            (vec2(area.right() - 54.0, start.y), Vec2::Y)
+        };
+        let spread = 26.0;
+        for (index, &door) in ids.iter().enumerate() {
+            let offset = index as f32 - (ids.len() - 1) as f32 / 2.0;
+            positions[door] = center + perpendicular * (offset * spread);
+        }
+    }
+    positions
+}
+
+fn draw_graph(simulation: &Simulation, frame: &SimulationFrame, area: Rect) {
+    let building = simulation.building();
+    let rooms = room_layout(building, area);
+    let doors = door_layout(building, &rooms, area);
+
+    for (door, &center) in building.doors().iter().zip(&doors) {
+        let start = rooms[door.room].center();
+        draw_line(start.x, start.y, center.x, center.y, 1.5, OUTLINE);
+        if let Some(other) = door.other_room {
+            let end = rooms[other].center();
+            draw_line(center.x, center.y, end.x, end.y, 1.5, OUTLINE);
+        }
+    }
+
+    for (door_id, (door, &center)) in building.doors().iter().zip(&doors).enumerate() {
+        let color = if door.other_room.is_some() {
+            MUTED
+        } else {
+            ACCENT
+        };
+        let occupant = frame
+            .people
+            .iter()
+            .find(|p| p.location == Location::Door(door_id));
+        let fill = if occupant.is_some() { ACCENT } else { BLACK };
+        draw_circle(center.x, center.y, 11.0, fill);
+        draw_circle_lines(center.x, center.y, 11.0, 1.5, color);
+        let text_color = if occupant.is_some() { BLACK } else { color };
+        centered_text(
+            &door_id.to_string(),
+            center.x,
+            center.y + 4.0,
+            13.0,
+            text_color,
         );
+        if door.other_room.is_none() {
+            centered_text(door.kind.label(), center.x, center.y - 17.0, 15.0, color);
+        }
+        if let Some(person) = occupant
+            && center.distance(Vec2::from(mouse_position())) <= 11.0
+        {
+            draw_text(
+                &format!("Persona {}", person.id),
+                center.x + 14.0,
+                center.y - 12.0,
+                16.0,
+                WHITE,
+            );
+        }
+    }
+
+    for (room_id, room) in rooms.iter().enumerate() {
+        draw_rectangle(room.x, room.y, room.w, room.h, BLACK);
+        draw_rectangle_lines(room.x, room.y, room.w, room.h, 2.0, OUTLINE);
+        let kind = match building.rooms()[room_id].kind {
+            RoomKind::Room => "HABITACIÓN",
+            RoomKind::Corridor => "PASILLO",
+            RoomKind::Stairs => "ESCALERA",
+        };
+        let title = format!("{kind} · {room_id}");
+        draw_text(&title, room.x + 14.0, room.y + 26.0, 18.0, WHITE);
         let people: Vec<_> = frame
             .people
             .iter()
@@ -282,7 +425,7 @@ fn draw_person(center: Vec2, size: f32, person_id: u32) {
 }
 
 fn draw_people_grid(people: &[&PersonState], area: Rect) {
-    if people.is_empty() {
+    if people.is_empty() || area.w <= 0.0 || area.h <= 0.0 {
         return;
     }
     let columns = ((people.len() as f32 * area.w / area.h).sqrt().ceil() as usize).max(1);
@@ -360,7 +503,7 @@ fn draw_controls(playback: &mut Playback) {
         playback.speed = (playback.speed + 1) % SPEEDS.len();
     }
     right_text(
-        "1 u.t. por segundo a velocidad 1x",
+        "1 s simulado por segundo a velocidad 1x",
         screen_width() - 48.0,
         y + 24.0,
         17.0,
@@ -456,6 +599,26 @@ fn right_text(text: &str, x: f32, y: f32, size: f32, color: Color) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn example_layout_keeps_doors_between_rooms_and_exits_to_the_right() {
+        let building = crate::example_building();
+        let area = Rect::new(48.0, 155.0, 1264.0, 540.0);
+        let rooms = room_layout(&building, area);
+        let doors = door_layout(&building, &rooms, area);
+
+        for (door, &position) in building.doors().iter().zip(&doors) {
+            assert!(area.contains(position));
+            assert!(rooms.iter().all(|room| !room.contains(position)));
+            let origin = rooms[door.room].center();
+            if let Some(other) = door.other_room {
+                assert_eq!(position, (origin + rooms[other].center()) / 2.0);
+            } else {
+                assert!(position.x > rooms[door.room].right());
+                assert_eq!(position.y, origin.y);
+            }
+        }
+    }
 
     #[test]
     fn playback_seeks_and_replays_the_same_history() {

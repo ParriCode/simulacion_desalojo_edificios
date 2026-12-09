@@ -1,8 +1,27 @@
+//! # Arranque de la aplicación
+//!
+//! Este archivo reúne la configuración del ejemplo y coordina las demás partes.
+//! `window_conf` fija el título, el tamaño inicial y la alta densidad de píxeles
+//! de la ventana de Macroquad. `example_building` declara las salas con sus
+//! longitudes y las puertas con los índices de las salas que conectan. Entrega
+//! esa topología a `Building::new` para validarla y calcular los pesos.
+//!
+//! `main` carga a 120 personas, ejecuta la réplica completa y obtiene el resumen
+//! a partir del edificio final. Intenta escribir `resultados.csv` en el directorio
+//! de trabajo e informa del resultado de la exportación en la consola y en la
+//! ventana. Después entrega a la interfaz el historial y el resumen, de modo que
+//! el usuario pueda retroceder o repetir la reproducción de la misma réplica.
+//!
+//! La prueba del ejemplo comprueba que todos los ocupantes llegan al exterior y
+//! que la simulación deja de añadir fotogramas al terminar.
+
 mod interface;
 mod model;
+mod result;
 mod simulation;
 use macroquad::prelude::Conf;
-use model::system::{Building, Connection, ConnectionTypes};
+use model::resources::{Door, DoorKind, Room, RoomKind};
+use model::system::Building;
 use simulation::Simulation;
 
 fn window_conf() -> Conf {
@@ -16,34 +35,30 @@ fn window_conf() -> Conf {
 }
 
 fn example_building() -> Building {
-    let mut graph = vec![vec![None; 10]; 10];
-    let edges = [
-        (0, 1, ConnectionTypes::Door, 2),
-        (1, 2, ConnectionTypes::Door, 3),
-        (2, 3, ConnectionTypes::EmergencyDoor, 5),
-        (4, 5, ConnectionTypes::Door, 2),
-        (5, 6, ConnectionTypes::Door, 3),
-        (6, 7, ConnectionTypes::Door, 2),
-        (8, 9, ConnectionTypes::EmergencyDoor, 4),
-        (0, 4, ConnectionTypes::Stairs, 1),
-        (1, 5, ConnectionTypes::Stairs, 2),
-        (2, 6, ConnectionTypes::Stairs, 1),
-        (3, 7, ConnectionTypes::EmergencyDoor, 4),
-        (4, 8, ConnectionTypes::Stairs, 1),
-        (5, 9, ConnectionTypes::EmergencyDoor, 5),
-        (0, 5, ConnectionTypes::Door, 2),
-        (2, 7, ConnectionTypes::Door, 3),
-        (4, 9, ConnectionTypes::EmergencyDoor, 3),
-        (6, 9, ConnectionTypes::Stairs, 2),
+    use DoorKind::{EmergencyExit, Interior, MainExit};
+    use RoomKind::{Corridor, Stairs};
+
+    let rooms = vec![
+        Room::new(RoomKind::Room, 8.0),
+        Room::new(RoomKind::Room, 12.0),
+        Room::new(Corridor, 15.0),
+        Room::new(Stairs, 7.0),
+        Room::new(Stairs, 7.0),
+        Room::new(RoomKind::Room, 9.0),
+        Room::new(Corridor, 10.0),
     ];
-    let mut connections = Vec::with_capacity(edges.len());
-    for (from, to, connection_type, capacity) in edges {
-        let connection_id = connections.len();
-        graph[from][to] = Some(connection_id);
-        graph[to][from] = Some(connection_id);
-        connections.push(Connection::new(connection_type, capacity));
-    }
-    Building::new(graph, connections, &[3, 9]).expect("No se pudo crear el edificio")
+    let doors = vec![
+        Door::new(Interior, 0, Some(2)),
+        Door::new(Interior, 1, Some(2)),
+        Door::new(Interior, 2, Some(3)),
+        Door::new(Interior, 2, Some(4)),
+        Door::new(Interior, 3, Some(5)),
+        Door::new(Interior, 4, Some(6)),
+        Door::new(Interior, 5, Some(6)),
+        Door::new(MainExit, 5, None),
+        Door::new(EmergencyExit, 6, None),
+    ];
+    Building::new(rooms, doors).expect("No se pudo crear el edificio")
 }
 
 #[macroquad::main(window_conf)]
@@ -53,13 +68,19 @@ async fn main() {
     building.load_persons(person_count);
 
     let mut simulation = Simulation::new(building);
-    let elapsed_time = simulation.run();
+    simulation.run();
+    let result = result::SimulationResult::from_building(simulation.building())
+        .expect("La réplica debe haber terminado");
+    let csv_status = match result.export_csv("resultados.csv") {
+        Ok(()) => "CSV exportado a resultados.csv".to_owned(),
+        Err(error) => format!("Error al exportar resultados.csv: {error}"),
+    };
     println!(
-        "Las {} personas han evacuado el edificio en {} unidades de tiempo.",
-        person_count, elapsed_time
+        "{} personas evacuadas en {:.2} segundos.",
+        result.evacuated, result.t100
     );
-
-    interface::run(&simulation).await;
+    println!("{csv_status}");
+    interface::run(&simulation, &result, &csv_status).await;
 }
 
 #[cfg(test)]
@@ -69,9 +90,6 @@ mod tests {
     #[test]
     fn complex_example_evacuates_everyone() {
         let mut building = example_building();
-        assert_eq!(building.get_adjacency_matrix().len(), 10);
-        assert_eq!(building.get_connections().len(), 17);
-        assert_eq!(building.get_exit_rooms(), &[3, 9]);
         building.load_persons(120);
         let mut simulation = Simulation::new(building);
         for _ in 0..2000 {
