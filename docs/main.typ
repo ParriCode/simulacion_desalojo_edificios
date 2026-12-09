@@ -157,10 +157,10 @@ Ningún estudio da por sí solo todo lo que necesitamos, así que el modelo es u
 
 Nos basamos en seis estudios:
 
-- *Kuligowski et al. (NIST, 2015).* Simulacros de evacuación grabados en 14 edificios de hasta 62 plantas: cuánto tarda cada persona en empezar a bajar, a qué velocidad baja y cuántas personas hay a la vez en cada tramo#nist[Resumen ejecutivo; tabla 4; sec. 4.1.5, 4.3 y 4.4]. Aporta la velocidad en escalera, la forma del retardo y la velocidad en planta.
+- *Kuligowski et al. (NIST, 2015).* Simulacros de evacuación grabados en 14 edificios de hasta 62 plantas: cuánto tarda cada persona en empezar a bajar, a qué velocidad baja y cuántas personas hay a la vez en cada tramo#nist[Resumen ejecutivo; tabla 4; sec. 4.1.5, 4.3 y 4.4]. Aporta la velocidad en escalera, la forma del retardo y la velocidad en planta. Además recoge retardos medios de otros simulacros, entre ellos el de Gwynne (2007), de donde sale la media del retardo#nist[sec. 2.1 y tabla 1, pp. 10-12].
 - *Kuligowski (2010).* Incendio real de 2008 en un edificio de oficinas de 32 plantas y unas 4.400 personas, con una muestra de 375 cuestionarios. La espera media hasta empezar a bajar fue de 10,4 min#kul10[p. 5 y 6; tabla 1, p. 6]. Queda como contexto: ya no fija ningún parámetro.
-- *Averill (2005).* Diapositivas sobre el 11-S (no sobre el atentado de 1993), basadas en 225 entrevistas en persona, 803 telefónicas y 6 grupos de discusión. De aquí salen los porcentajes de acciones previas a la evacuación#averill[diap. «Collection of First Person Accounts», «Building Population» y 25].
-- *Galea et al. (2012).* Estudio británico del 11-S. De aquí sale el tiempo de respuesta según las tareas previas#galea[tabla V, p. 513].
+- *Averill (2005).* Diapositivas sobre el 11-S (no sobre el atentado de 1993), basadas en 225 entrevistas en persona, 803 telefónicas y 6 grupos de discusión. Describe las acciones previas a la evacuación más frecuentes#averill[diap. «Collection of First Person Accounts», «Building Population» y 25]. Queda como contexto: ya no fija ningún parámetro (#dd(4)).
+- *Galea et al. (2012).* Estudio británico del 11-S. Su tiempo de respuesta según las tareas previas#galea[tabla V, p. 513] se estudió como retardo base, pero se descartó (#dd(5, 6)).
 - *Sagun et al. (2013).* Qué salida elige la gente: simulacros en tres oficinas abiertas (41, 97 y 86 participantes), donde la principal concentró el 92 %, 51 % y 70 % de los evacuados#sagun[sec. 3.2.1, 4.1.4 y figura 7]. Su tabla 1 da la probabilidad de elegir la principal según la distancia relativa#sagun[tabla 1, p. 455]. Que todos usen la principal alarga la evacuación en torno a un 20 %#sagun[sec. 4.3 y tabla 4], si las suposiciones coinciden con la realidad deberíamos observar esa proporción.
 - *Rinne et al. (VTT, 2010).* Datos de evacuaciones en Finlandia. De aquí sale el flujo mediano de una puerta, 1,03 personas/s por metro de ancho#vtt[sec. 4.5, p. 28].
 
@@ -179,7 +179,7 @@ Se ha elegido un enfoque *orientado a procesos*: se describe el recorrido de una
 *Descripción verbal de las acciones del sistema.* El sistema es un edificio de oficinas de $N_f$ plantas con $N_p$ personas por planta, con dos salidas: la *principal* y la de *emergencia*. Cada una tiene su escalera y su puerta a la calle. Cada planta es un grafo de habitaciones y pasillos (ver #D(2)).
 
 + En $t = 0$ suena la alarma. Todas las personas están en su puesto, en una habitación de su planta elegida de forma uniforme.
-+ Cada persona realiza antes de moverse hasta seis acciones previas (coger sus cosas, llamar por teléfono, apagar el ordenador, hablar con otros, ayudar a otros, buscar a alguien). Su retardo se sortea de una Gamma cuya media es un valor base más un coste fijo por cada acción realizada (ver #D(5)).
++ Cada persona espera un retardo antes de moverse, sorteado de una Gamma de media 101 s (ver #D(5)). En ese retardo van incluidas las acciones previas (coger sus cosas, llamar por teléfono, apagar el ordenador…), que no se modelan por separado (ver #D(4)).
 + Terminado el retardo, elige salida: la principal con probabilidad $p_"princ"$ (función logística de la distancia relativa a ambas salidas) y la de emergencia con el resto (ver #D(10)).
 + Recorre el camino más corto hasta la entrada de la escalera de la salida elegida, nodo a nodo. En cada nodo su velocidad baja si hay mucha densidad de gente.
 + Baja las escaleras hasta la planta baja a una velocidad Normal truncada, observada en los simulacros. No se modelan choques ni adelantamientos.
@@ -198,7 +198,7 @@ Podemos describir el modelo de la siguiente manera:
     [Alarma], [Origen de entidades], [Crea las $N_f dot N_p$ entidades _Persona_ en $t = 0$ (llegada simultánea) y las reparte uniformemente por las habitaciones de cada planta (#dd(3)).],
     [Habitación / pasillo], [Zona del sistema], [Nodo del grafo de la planta, con área $A$. Su densidad es $D$ = personas en el nodo / $A$ (#dd(2)).],
     [Conexión (puerta o paso)], [Camino], [Longitud $L$ en metros (0 m si es una puerta). No tiene capacidad propia (#dd(2)).],
-    [Reacción], [Retardo sin cola (capacidad $infinity$)], [Retardo $R tilde "Gamma"(k, theta)$ con media $108 + 58 K$ s. No hay cola: todas las personas reaccionan a la vez (#dd(4, 5, 6)).],
+    [Reacción], [Retardo sin cola (capacidad $infinity$)], [Retardo $R tilde "Gamma"(k, theta)$ con $k = "2,3"$ y media $101$ s. No hay cola: todas las personas reaccionan a la vez (#dd(4, 5, 6)).],
     [Elección de salida], [Punto de decisión aleatorio], [Bernoulli con $p_"princ"$ logística en $R = d_E / d_P$ (#dd(10)).],
     [Caminata por planta], [Desplazamiento], [Camino más corto. Velocidad $"1,4"(1 - "0,266" D)$ si $D > "0,54"$ pers/m², y $"1,2"$ m/s si no (#dd(7, 8)).],
     [Escalera principal / de emergencia], [Desplazamiento], [Tiempo $= (f dot ell) / v$, con $f$ las plantas a bajar y $ell$ la longitud de escalera por planta. $v$ Normal(0,44; 0,19) truncada en $["0,07"; "1,7"]$ m/s (#dd(9)).],
@@ -209,7 +209,7 @@ Podemos describir el modelo de la siguiente manera:
 ) <tab-elementos>
 
 
-*Entidad.* Existe un único tipo, *Persona*, con los atributos: identificador, planta $f$, habitación inicial, acciones previas ($K$), retardo $R_i$, salida elegida, ruta (lista de nodos), distancias $d_P$ y $d_E$ a las dos salidas, tiempo de escalera $t_"esc,i"$, instante de llegada a la puerta $t_"ll,i"$ e instante de salida $t_"sal,i"$.
+*Entidad.* Existe un único tipo, *Persona*, con los atributos: identificador, planta $f$, habitación inicial, retardo $R_i$, salida elegida, ruta (lista de nodos), distancias $d_P$ y $d_E$ a las dos salidas, tiempo de escalera $t_"esc,i"$, instante de llegada a la puerta $t_"ll,i"$ e instante de salida $t_"sal,i"$.
 
 *Recursos.* Dos: la puerta principal y la de emergencia, de capacidad 1 cada una y con ancho $W$. La escalera también se modela como recurso porque se tarda un tiempo en bajar. Las puertas entre habitaciones no son recursos: son conexiones de longitud 0 m. Las habitaciones son recursos con tanta capacidad como puertas tenga, la frecuencia de salida viene dada por las puertas mediante la fórmula #D(12).
 
@@ -230,12 +230,11 @@ Podemos describir el modelo de la siguiente manera:
       - grafo de cada planta (áreas $A$ y longitudes $L$)], [Los fija el usuario],
     [Parámetros], [
       - longitud de escalera por planta $ell = h/(N_f-1)$,
-      - probabilidades de acciones previas,
-      - retardo base, coste por acción, $k$,
+      - media del retardo y $k$,
       - coeficientes de la logística,
       - parámetros de velocidad,
       - flujo específico de puerta], [Pueden ajustarse en la configuración],
-    [Entrada aleatoria], [$K$, retardo $R$, salida elegida, habitación inicial, velocidad en escalera], [Aleatorias (ver tabla de distribuciones)],
+    [Entrada aleatoria], [Retardo $R$, salida elegida, habitación inicial, velocidad en escalera], [Aleatorias (ver tabla de distribuciones)],
     [Estado], [Reloj; nº de personas en cada nodo; cola e instante en que queda libre cada puerta; nº de evacuados], [Dependen de su valor anterior],
     [Acumuladores], [Evacuados por cada puerta, suma de esperas en cola, espera máxima, tamaño máximo de cola, $T_95$ y $T_100$ de la réplica], [Se inician a 0],
     [Salida], [$T_95$ (tiempo hasta que sale el 95 %), $T_100$, % de personas por cada puerta, espera media en cola de cada puerta, tamaño máximo de cada cola, flujo medio de cada puerta], [Aleatorias (dependen de entradas aleatorias)],
@@ -301,7 +300,7 @@ Al construir el grafo se ejecuta Dijkstra desde cada puerta. El peso de una ruta
 
 Para cada persona se buscan las salidas principal y de emergencia de menor peso desde su sala inicial. Si ambas son accesibles, $r = d_e / d_p$ y $p_"princ" = (0.7 r) / (0.7 r + 0.3)$, donde $d_e$ y $d_p$ son los pesos hasta esas salidas. Con pesos iguales se conserva el 70 % de referencia. Se hace un único sorteo Bernoulli para fijar la salida exterior. Si solo existe una categoría accesible, se asigna su puerta más cercana. En cada sala, el criterio voraz elige la puerta libre que deja el menor peso restante hacia la salida asignada, entre las que reducen ese peso. Se atiende a los ocupantes por orden de llegada entre quienes tienen un paso disponible.
 
-El retardo individual es $R = 103 + 58 X$ s, con $X$ igual a la suma de tres Bernoulli independientes de probabilidades $0.46$, $0.16$ y $0.06$. La persona se incorpora a la cola de su sala cuando vence $R$. Como el retardo inicial es común a todas las rutas de esa persona, afecta al reloj y a la congestión, mientras que los pesos precalculados se reutilizan para comparar rutas.
+El retardo individual se sortea de una Gamma de media 101 s y $k = "2,3"$ (#D(5)). La persona se incorpora a la cola de su sala cuando vence $R$. Como el retardo inicial es común a todas las rutas de esa persona, afecta al reloj y a la congestión, mientras que los pesos precalculados se reutilizan para comparar rutas.
 
 Los eventos se calculan con fracciones de segundo y la visualización toma una instantánea del estado cada segundo. Al finalizar, el panel de resultados y el CSV presentan la población, los evacuados, $T_95$, $T_100$, los tiempos medios de evacuación y reacción y el recuento por salida.
 
@@ -388,17 +387,17 @@ En esta parte se justifica *por qué* el modelo es como es. Cada decisión tiene
       [El NIST reparte a los agentes aleatoriamente por plantas, pero no dentro de ellas: el reparto por habitaciones es elección nuestra.],
 
       table.cell(colspan: 5, fill: luma(235))[*Persona antes de moverse*],
-      [#dec(4)], [*Acciones previas.* Seis Bernoulli independientes: coger sus cosas ("0,46"), llamar por teléfono ("0,16"), apagar el ordenador ("0,06"), hablar con otros ("0,70"), ayudar a otros ("0,30") y buscar a alguien ("0,23").],
-      [T], [Averill#averill[diap. 25]],
-      [Son porcentajes del 11-S. Límite: se toman independientes aunque son marginales.],
+      [#dec(4)], [*Acciones previas.* No se modelan por separado (coger sus cosas, llamar por teléfono, apagar el ordenador, hablar con otros, ayudar a otros, buscar a alguien). Su efecto ya está dentro del retardo de #dd(5).],
+      [E], [Averill#averill[diap. 25]; NIST#nist[sec. 2.1 y tabla 1, pp. 10-12]],
+      [Se habían modelado como seis Bernoulli independientes con los porcentajes del 11-S de Averill (46, 16, 6, 70, 30 y 23 %), sumando un coste por acción al retardo. Pero los retardos medidos en simulacros con alarma ya incluyen esas acciones: en el de Purser y Raggio la gente recogió sus cosas y la media fue de 46 s, y en el de Proulx y Bénichou se vistieron, cogieron objetos de valor y guardaron archivos. Sumarlas aparte las contaría dos veces. Qué cambió y por qué: Parte III.],
 
-      [#dec(5)], [*Retardo de reacción.* $R tilde "Gamma"(k, theta)$ con $k = "2,3"$ y media $108 + 58 K$ s, con $K$ = nº de acciones previas (de 0 a 6). Desviación = media / $sqrt(k)$.],
-      [T], [Galea (media)#galea[tabla V y sec. «Response times», p. 513]; NIST ($k$)#nist[tabla 18, p. 114; tabla 12, p. 89]],
-      [Un valor fijo ignora la variabilidad: el NIST mide unos 116 s de desviación sobre unos 177 s de media. Sin tareas previas la respuesta tardó 1,8 min (108 s) y cada acción añade ≈ 58 s. $k = "2,31"$ sale de ajustar por momentos los Weibull de las escaleras del NIST (edificios 4 a 8); solo tomamos $k$. Límites: ese tiempo incluye la caminata y viene de simulacros, así que la dispersión es una cota alta; sin datos individuales no hay contraste de bondad; las medias de Galea salen de muestras muy pequeñas.],
+      [#dec(5)], [*Retardo de reacción.* $R tilde "Gamma"(k, theta)$ con $k = "2,3"$ y media $101$ s. Desviación = media / $sqrt(k)$ ($approx 67$ s).],
+      [T], [Gwynne (2007), recogido por el NIST (media)#nist[sec. 2.1 y tabla 1, pp. 10-12]; NIST ($k$)#nist[tabla 18, p. 114; tabla 12, p. 89]],
+      [La media es la de Gwynne (2007) en una oficina de 4 plantas con alarma de tono y luz (348 personas, de 19 a 269 s), la más parecida a un edificio de oficinas genérico. Se descartó el valor de Galea (1,8 min sin tareas y ≈ 58 s por acción): sale del 11-S, se mide desde el impacto y no desde una alarma, toma el extremo superior de cada intervalo de tiempo y parte de muestras de 11, 6 y 2 personas#galea[tabla V y sec. «Response times», pp. 512-513]. Con él y las acciones la media quedaba entre 147 y 218 s, por encima de los simulacros en oficinas y tiendas de la tabla 1 del NIST (25 a 141 s; la excepción es Proulx y Bénichou, con 329 s). Un valor fijo ignora la variabilidad: el NIST mide unos 116 s de desviación sobre unos 177 s de media. $k = "2,31"$ sale de ajustar por momentos los Weibull de las escaleras del NIST (edificios 4 a 8); solo tomamos $k$. Límites: ese tiempo incluye la caminata y viene de simulacros, así que la dispersión es una cota alta (con $k = "2,3"$ y media 101 s, los extremos esperables en 348 personas serían de unos 5 a 380 s, más anchos que los 19 a 269 s observados); sin datos individuales no hay contraste de bondad; la media sale de un único edificio, y como sensibilidad se probará 141 s, la de la oficina de 11 plantas del mismo estudio.],
 
-      [#dec(6)], [*Todas las acciones previas cuestan lo mismo:* ≈ 58 s cada una, incluida «hablar con otros».],
-      [H], [Galea],
-      [Galea da un coste mayor a las tareas de información, pero no las separamos: las seis cuestan 58 s cada una. Es una simplificación nuestra.],
+      [#dec(6)], [*Coste por acción previa.* Descartado: ≈ 58 s por cada acción, igual para las seis.],
+      [E], [Galea#galea[tabla V, p. 513]],
+      [Salía de Galea (0,97 min por tarea de acción, y 1,56 min por tarea de información, que no separábamos), con muestras de 11, 6 y 2 personas y tiempos que no crecen linealmente con el número de acciones (1,8; 2,9; 4,0; 4,0 min). Además, el retardo de #dd(5) ya incluye las acciones.],
 
       table.cell(colspan: 5, fill: luma(235))[*Movimiento*],
       [#dec(7)], [*Camino por la planta.* El más corto (Dijkstra) hasta la salida elegida; su longitud es la suma de las longitudes de las conexiones.],
@@ -479,7 +478,7 @@ Como los $ln R$ son simétricos respecto a 0, la pendiente es $b = (y_3 - y_1) /
 
 == Limitaciones <sec-limitaciones>
 - No se modela el comportamiento en grupo ni los choques y adelantamientos: los estudios lo observan, pero no hay datos para hacerlo a nivel de individuo (#dd(13, 14)).
-- La dispersión del retardo (Gamma con $k = "2,3"$) es una cota alta: el tiempo del NIST incluye la caminata y viene de simulacros. El ajuste es por momentos, sin contraste de bondad, y las medias de Galea salen de muestras pequeñas (11, 6 y 2 personas) y no son lineales con el número de acciones (#dd(5)).
+- La dispersión del retardo (Gamma con $k = "2,3"$) es una cota alta: el tiempo del NIST incluye la caminata y viene de simulacros. El ajuste es por momentos, sin contraste de bondad, y la media de 101 s sale de un único edificio (#dd(5)).
 - La fórmula logística de elección de salida es una deducción generada por IA a partir de tres puntos, y se apoya en oficinas de una o dos plantas (#dd(10)).
 - La constante 1,4 m/s de la velocidad en planta está pendiente de verificar en el SFPE Handbook (#dd(8)).
 - No se modelan las rachas de salida por la puerta (Hawkes) (#dd(17)).
@@ -505,11 +504,15 @@ Esta parte recoge qué ha cambiado respecto al modelado inicial y, sobre todo, q
 *Qué nos hizo cambiar.* Con nodos, la densidad se calcula por nodo y cambia con el tiempo, y un único $v_i$ fijado al terminar la reacción dejaba de ser coherente. Por eso se añade el suceso _Llegada a nodo_, que recalcula $D$ y $v$ en cada paso de la ruta, y el tiempo hasta la puerta pasa a ser la suma de los tramos. Al reescribir la fórmula vimos además que era discontinua: justo por encima de $D = "0,54"$ daba unos $"1,03"$ m/s, un salto de casi un 14 % desde $"1,2"$ m/s. Con 1,4 en el término lineal es continua#nist[ec. 1, p. 34 y ec. 25, p. 111]; queda pendiente verificar ese 1,4.
 #afecta(dd(8), [@tab-sucesos], [@sec-descripcion (paso 4)])
 
-== El retardo deja de ser fijo y ganan peso las acciones previas <cambio-retardo>
+== El retardo deja de ser fijo y desaparecen las acciones previas <cambio-retardo>
 #antes[Retardo de reacción: determinista dado $K$, $R = 108 + 58 K$ s.]
 #antes[... y cada acción suma 58 s de _delay_.]
 #antes[Como hemos dicho que omitimos la interacción por grupos nos quedamos con que cada persona al sonar una alarma tiene un: 46 % de coger sus cosas, 16 % de llamar a alguien y 6 % de apagar el ordenador.]
-*Qué nos hizo cambiar.* Un retardo determinista metía en el sistema una uniformidad que no existe en la realidad: no todos tardan siempre lo mismo. El NIST mide una desviación de unos 116 s sobre una media de unos 177 s#nist[tabla 18, p. 114], y un valor fijo solo se recomienda cuando la variabilidad es pequeña (Tema 3, diap. 38). Para dar variabilidad, la penalización determinista pasó a ser la media de una Gamma. Al revisar a Averill y a Galea aparecieron además tres acciones más (hablar con otros, ayudar a otros, buscar a alguien) con sus frecuencias#averill[diap. 25], y el coste por acción#galea[tabla V, p. 513]. Con las seis acciones el retardo medio sube de unos 147 s a unos 218 s según nuestras cuentas. El comportamiento en grupo se observa en los estudios, pero seguimos sin datos para modelarlo a nivel de individuo: solo recogemos su efecto en el retardo.
+*Qué nos hizo cambiar.* Primero, un retardo determinista metía en el sistema una uniformidad que no existe en la realidad: no todos tardan siempre lo mismo. El NIST mide una desviación de unos 116 s sobre una media de unos 177 s#nist[tabla 18, p. 114], y un valor fijo solo se recomienda cuando la variabilidad es pequeña (Tema 3, diap. 38). Para dar variabilidad, el retardo pasó a ser una Gamma. Al revisar a Averill y a Galea aparecieron además tres acciones más (hablar con otros, ayudar a otros, buscar a alguien) con sus frecuencias#averill[diap. 25], y con las seis acciones el retardo medio subía de unos 147 s a unos 218 s según nuestras cuentas.
+
+Segundo, esa cifra nos pareció demasiado alta y al contrastarla con otras fuentes vimos que tenía dos problemas. Los 108 s y los 58 s por acción vienen de Galea, que estudia el 11-S: mide desde el impacto y no desde una alarma, usa el extremo superior de cada intervalo de tiempo y tiene muestras de 11, 6 y 2 personas#galea[tabla V, p. 513]. Y los simulacros con alarma en oficinas y tiendas que recoge el NIST dan medias de 25 a 141 s#nist[tabla 1, pp. 10-12], por debajo de lo que salía. Además, esos retardos ya incluyen las acciones previas (en Purser y Raggio la gente recogió sus cosas y la media fue de 46 s), así que sumar un coste por acción las contaba dos veces. Por eso se eliminaron las acciones y el coste por acción, y la media pasó a ser la de Gwynne (2007) en una oficina de 4 plantas con alarma, 101 s, que es la más parecida a un edificio genérico. Se conserva el $k$ del NIST, aunque es una cota alta de la dispersión.
+
+El comportamiento en grupo se observa en los estudios, pero seguimos sin datos para modelarlo a nivel de individuo: solo recogemos su efecto, de forma implícita, en el retardo.
 #afecta(dd(4, 5, 6, 13, 18), [@tab-elementos])
 
 == Elección de salida y penalización del 20 % <cambio-salida>
@@ -528,7 +531,7 @@ Esta parte recoge qué ha cambiado respecto al modelado inicial y, sobre todo, q
 
 == Consecuencias en la entidad, el estado y las condiciones iniciales <cambio-modelo>
 #antes[Atributos: posición $(x, y)$, distancia $d_i$, velocidad en planta $v_i$, nº de acciones previas $K$. Estado: personas moviéndose en cada planta, historia de salidas de cada puerta. Condiciones iniciales: historias de salida vacías.]
-*Qué nos hizo cambiar.* No es un cambio nuevo, sino la suma de los anteriores: ya no hay posición $(x, y)$ ni un $v_i$ único, el estado cuenta personas por nodo, desaparece la historia de salidas y las acciones previas pasan de tres a seis. Se añaden además las filas de habitación/pasillo y conexión a la tabla de elementos.
+*Qué nos hizo cambiar.* No es un cambio nuevo, sino la suma de los anteriores: ya no hay posición $(x, y)$ ni un $v_i$ único, el estado cuenta personas por nodo, desaparece la historia de salidas y también el número de acciones previas $K$. Se añaden además las filas de habitación/pasillo y conexión a la tabla de elementos.
 #afecta([@sec-modelo], [@tab-elementos], [@tab-variables], [@sec-condiciones])
 
 == Pregunta principal y experimentos <cambio-experimentos>
@@ -540,7 +543,7 @@ Esta parte recoge qué ha cambiado respecto al modelado inicial y, sobre todo, q
 
 == Papel de las fuentes <cambio-fuentes>
 #antes[Con simulaciones en EXODUS, que todos usen la puerta principal alarga la evacuación en torno a un 20 %. (Además, el estudio de Kuligowski 2010 respaldaba el 70 % de puerta principal.)]
-*Qué nos hizo cambiar.* Al cambiar los parámetros, cada fuente pasó a tener otro papel. Se añaden a la lista Galea (ya citado en el texto, pero ausente de ella) y VTT 2562, que aporta el flujo de las puertas. El +20 % de Sagun ya no se interpreta como retardo de la puerta, y Kuligowski 2010 queda como contexto porque su 70 % y su espera de 10,4 min ya no intervienen. Averill y Sagun se mantienen, con otro papel: porcentajes de acciones previas y elección de salida.
+*Qué nos hizo cambiar.* Al cambiar los parámetros, cada fuente pasó a tener otro papel. Se añaden a la lista Galea (ya citado en el texto, pero ausente de ella) y VTT 2562, que aporta el flujo de las puertas. El +20 % de Sagun ya no se interpreta como retardo de la puerta, y Kuligowski 2010 queda como contexto porque su 70 % y su espera de 10,4 min ya no intervienen. Sagun se mantiene, con otro papel: la elección de salida. Averill y Galea quedan como contexto, porque sus porcentajes de acciones previas y su coste por acción ya no fijan ningún parámetro; la media del retardo pasa a salir de Gwynne (2007), recogido por el NIST.
 #afecta([@sec-intro])
 
 
