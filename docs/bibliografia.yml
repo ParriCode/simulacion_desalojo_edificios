@@ -74,3 +74,12 @@ galea2012wtc:
   page-range: 501-521
   serial-number:
     doi: 10.1002/fam.1070
+
+rinne2010vtt:
+  type: report
+  title: Data collection and analysis of evacuation situations
+  author: ["Rinne, Tomi", "Tillander, Kati", "Grönberg, Petra"]
+  date: 2010
+  serial-number: "VTT Research Notes 2562"
+  publisher: VTT Technical Research Centre of Finland
+  url: https://sarjaweb.vtt.fi/pdf/tiedotteet/2010/T2562.pdf
