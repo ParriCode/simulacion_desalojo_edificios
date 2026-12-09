@@ -144,7 +144,7 @@ Se ha elegido un enfoque *orientado a procesos*: se describe el recorrido de una
 
 + En $t = 0$ suena la alarma. Todas las personas están en su puesto, en una posición aleatoria de su planta.
 + Cada persona realiza antes de moverse hasta 3 acciones previas (coger sus cosas, llamar por teléfono, apagar el ordenador). Su retardo es un valor base más un coste fijo por cada acción realizada.
-+ Terminado el retardo, elige salida: la principal con probabilidad 0,7 y la de emergencia con 0,3.
++ Antes del retardo se fija la salida con un sorteo inicial. La probabilidad base de la principal es 0,7 y se ajusta con los pesos del grafo.
 + Camina en línea recta hasta la entrada de la escalera de la salida elegida. Su velocidad baja si hay mucha densidad de gente en la planta.
 + Baja las escaleras hasta la planta baja a la velocidad observada en los simulacros. No se modelan choques ni adelantamientos.
 + Llega a la puerta de su salida. Si está ocupada se pone en la cola de esa puerta (FIFO). La puerta deja salir a las personas en rachas, siguiendo un proceso de Hawkes @kuligowski2015stairs[sec. 5.4 y Apéndice E]; la principal añade una penalización del 20 %.
@@ -194,6 +194,18 @@ FIN
 
 Esta función viene definida en @kuligowski2015stairs, podría reducirse a otro estudiado en clase. La explicación ha sido generada por AI.
 
+*Implementación del grafo de evacuación.* Las puertas son nodos que unen dos salas o dan acceso al exterior. Una habitación, un pasillo y un tramo de escalera usan el mismo servicio de sala. Cada sala tiene una cola FIFO y puede atender simultáneamente a una persona por cada puerta libre que conduce hacia el exterior. Se permiten varias puertas entre las mismas salas.
+
+Cada servicio ocupa la plaza asociada a la puerta mientras la persona recorre la sala y espera el siguiente paso de Hawkes. El recorrido dura $d / v$, donde $d$ es la distancia configurada para la sala. El prototipo usa $v = "1,2"$ m/s en habitaciones y pasillos y $v = "0,44"$ m/s en escaleras. El hueco de Hawkes empieza al terminar el recorrido y emplea la historia de pasos efectivos del nodo. Se multiplica por $"1,2"$ en la salida principal. Al cruzar la puerta, la persona se incorpora a la cola de la sala siguiente o queda evacuada si la puerta da al exterior.
+
+Al construir el grafo se ejecuta Dijkstra desde cada puerta. El peso de una ruta suma los tiempos de recorrido de sus salas y un segundo fijo de coste por cada puerta cruzada. Este coste fija el orden de las rutas en salas de longitud cero. El tiempo real del servicio se sigue calculando con el recorrido y Hawkes.
+
+Para cada persona se buscan las salidas principal y de emergencia de menor peso desde su sala inicial. Si ambas son accesibles, $r = d_e / d_p$ y $p_"princ" = (0.7 r) / (0.7 r + 0.3)$, donde $d_e$ y $d_p$ son los pesos hasta esas salidas. Con pesos iguales se conserva el 70 % de referencia. Se hace un único sorteo Bernoulli para fijar la salida exterior. Si solo existe una categoría accesible, se asigna su puerta más cercana. En cada sala, el criterio voraz elige la puerta libre que deja el menor peso restante hacia la salida asignada, entre las que reducen ese peso. Se atiende a los ocupantes por orden de llegada entre quienes tienen un paso disponible.
+
+El retardo individual es $R = 103 + 58 X$ s, con $X$ igual a la suma de tres Bernoulli independientes de probabilidades $0.46$, $0.16$ y $0.06$. La persona se incorpora a la cola de su sala cuando vence $R$. Como el retardo inicial es común a todas las rutas de esa persona, afecta al reloj y a la congestión, mientras que los pesos precalculados se reutilizan para comparar rutas.
+
+Los eventos se calculan con fracciones de segundo y la visualización toma una instantánea del estado cada segundo. Al finalizar, el panel de resultados y el CSV presentan la población, los evacuados, $T_95$, $T_100$, los tiempos medios de evacuación y reacción y el recuento por salida.
+
 *Flujo de datos.* La figura siguiente muestra cómo se mueven los datos entre las rutinas del modelo (esquema de dos fases con avance por sucesos, como en los apuntes de la asignatura).
 
 #let nd = (fill: rgb("#e3f1ef"), stroke: 0.8pt + rgb("#2f6f68"))
@@ -232,8 +244,8 @@ Estas son las variables aleatorias de entrada. Las demás entradas son determini
     align: left + horizon,
     table.header([*Variable*], [*Distribución*], [*Valor*]),
     [Acciones previas (coger cosas, llamar, apagar el ordenador)], [Tres Bernoulli independientes], [$p = "0,46"$; $"0,16"$; $"0,06"$],
-    [Retardo de reacción $R$], [Determinista dado $K$ (nº de acciones, $K in {0,1,2,3}$): $R = 108 + 58 K$ s], [Base 1,8 min; 58 s por acción],
-    [Salida elegida], [Bernoulli (principal / emergencia)], [$p_"princ" = "0,7"$],
+    [Retardo de reacción $R$], [Determinista dado $K$ (nº de acciones, $K in {0,1,2,3}$): $R = 103 + 58 K$ s], [Base 103 s; 58 s por acción],
+    [Salida elegida], [Bernoulli (principal / emergencia)], [70 % para pesos iguales. Se ajusta con la razón de pesos.],
     [Posición en la planta], [Uniforme en el rectángulo de la planta], [$L times A$ dados por el usuario],
     [Velocidad en planta], [Determinista dada la densidad $D$: $v = v_0 (1 - "0,266" D)$ si $D > "0,54"$ pers/m², y $v = v_0$ si no], [$v_0 = "1,2"$ m/s],
     [Velocidad en escalera], [Normal truncada], [$mu = "0,44"$ m/s, $sigma = "0,19"$ m/s, en $["0,07"; "1,7"]$],
@@ -256,8 +268,8 @@ Según el guion de la asignatura, el modelo se describe mediante sus elementos (
     align: left + horizon,
     table.header([*Elemento*], [*Tipo (Simio)*], [*Descripción y parámetros*]),
     [Alarma], [_Source_], [Crea las $N_f dot N_p$ entidades _Persona_ en $t = 0$ (llegada simultánea) y las reparte por plantas.],
-    [Reacción], [_Server_ (capacidad $infinity$)], [Retardo $R = 108 + 58 K$ s. No hay cola: todas las personas reaccionan a la vez.],
-    [Elección de salida], [_Decision_], [Bernoulli: 70 % principal, 30 % emergencia.],
+    [Reacción], [_Server_ (capacidad $infinity$)], [Retardo $R = 103 + 58 K$ s. No hay cola: todas las personas reaccionan a la vez.],
+    [Elección de salida], [_Decision_], [Bernoulli según la razón de pesos, con 70 % de referencia para la principal.],
     [Caminata por planta], [_Path_ / _TimePath_], [Longitud $d_i$ (línea recta). Velocidad $v_0 (1 - "0,266" D)$ si $D > "0,54"$ pers/m².],
     [Escalera principal / de emergencia], [_Path_], [Longitud $f dot ell$, con $f$ la planta de origen y $ell$ la longitud de escalera por planta. Velocidad Normal(0,44; 0,19).],
     [Puerta principal / de emergencia], [_Server_ (capacidad 1) con cola FIFO], [Tiempo de proceso = hueco hasta la siguiente salida (Hawkes). Hueco $times$ 1,2 en la principal.],
@@ -278,7 +290,7 @@ Según el guion de la asignatura, el modelo se describe mediante sus elementos (
     node-inset: 6pt,
     edge-stroke: 0.7pt,
     node((0, 1), align(center)[*Alarma* \ #text(size: 6.5pt)[Source: $N_f dot N_p$ \ personas en $t = 0$]], shape: fletcher.shapes.pill, name: <alarma>, fill: rgb("#e3f1ef"), stroke: 0.8pt + rgb("#2f6f68")),
-    node((1, 1), align(center)[*Reacción* \ #text(size: 6.5pt)[Server cap. $infinity$ \ $108 + 58 K$ s]], name: <reac>, fill: rgb("#e3f1ef"), stroke: 0.8pt + rgb("#2f6f68")),
+    node((1, 1), align(center)[*Reacción* \ #text(size: 6.5pt)[Server cap. $infinity$ \ $103 + 58 K$ s]], name: <reac>, fill: rgb("#e3f1ef"), stroke: 0.8pt + rgb("#2f6f68")),
     node((2, 1), [¿Salida?], shape: fletcher.shapes.diamond, name: <dec>, fill: rgb("#3b7dc4"), stroke: 0.8pt + rgb("#3b7dc4"), inset: 3pt),
     node((3, 0), align(center)[*Caminata* \ #text(size: 6.5pt)[$v_0 (1 - "0,266" D)$]], name: <cp>, fill: rgb("#e3f1ef"), stroke: 0.8pt + rgb("#2f6f68")),
     node((4, 0), align(center)[*Escalera principal* \ #text(size: 6.5pt)[$f dot ell$ m; N(0,44; 0,19)]], name: <ep>, fill: rgb("#e3f1ef"), stroke: 0.8pt + rgb("#2f6f68")),

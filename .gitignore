@@ -63,3 +63,6 @@ docs/*.pdf
 *~
 .DS_Store
 Thumbs.db
+
+# CSV generado por la simulación
+resultados.csv
