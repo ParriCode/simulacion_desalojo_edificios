@@ -45,6 +45,13 @@
   #it.body
   #if it.attribution != none [ \ #text(size: 9pt)[— #it.attribution]]
 ]
+// Citas cortas: el localizador va a una nota al pie (bibliografía en estilo chicago-notes)
+#let nist(loc) = cite(<kuligowski2015stairs>, supplement: loc)
+#let kul10(loc) = cite(<kuligowski2010incendio>, supplement: loc)
+#let averill(loc) = cite(<averill2005ocupantes>, supplement: loc)
+#let galea(loc) = cite(<galea2012wtc>, supplement: loc)
+#let sagun(loc) = cite(<sagun2013salidas>, supplement: loc)
+#let vtt(loc) = cite(<rinne2010vtt>, supplement: loc)
 #let afecta(..refs) = block(above: 0.9em)[
   #text(size: 10pt, fill: gris)[_Afecta a:_ #refs.pos().join(", ")]
 ]
@@ -120,58 +127,140 @@
 #outline(title: "Índice", indent: auto)
 #pagebreak()
 
+
+// Referencias a decisiones: dec(n) marca la fila del registro; D(n) enlaza a ella
+#let dec(n) = [#box(text(weight: "bold")[D#n])#label("dec-" + str(n))]
+#let D(n) = link(label("dec-" + str(n)))[#text(weight: "bold")[D#n]]
+#let dd(..ns) = ns.pos().map(D).join(", ")
+// Marcador de apartado pendiente de debatir
+#let pendiente(body) = block(
+  width: 100%,
+  inset: 14pt,
+  radius: 4pt,
+  fill: luma(245),
+  stroke: (paint: gris, thickness: 0.8pt, dash: "dashed"),
+)[
+  #set text(fill: gris)
+  #align(center)[*POR DEBATIR* \ #body]
+]
+
 /*************************************
  *              Páginas              *
  *************************************/
 = Parte I: Modelo
-== Introducción a la propuesta <sec-intro>
-Nuestro objetivo es simular un escenario donde un edificio ha de ser desalojado debido a una emergencia. Intentando ser lo más fiel a la realidad posible.
+En esta parte se describe *qué* simulamos. El *porqué* de cada elección (de dónde sale cada valor, qué hemos omitido y qué es hipótesis nuestra) está en la Parte II, y las referencias «D1», «D2»… enlazan con ese registro.
 
-Para lograr esto nos basamos en información de varios estudios:
-- @kuligowski2015stairs Investigadores (el NIST, en EE. UU.) que grabaron con cámaras simulacros de evacuación en edificios de distintas alturas, hasta 62 plantas, 14 edificios. Midieron cuánto tardaba cada persona en empezar a bajar por la escalera, a qué velocidad bajaba y cuántas personas había a la vez en cada tramo. @kuligowski2015stairs[Resumen ejecutivo, Tabla 4, sec. 4.1.5, 4.3 y 4.4]. De aquí tomamos la velocidad en escalera (tabla 5), la forma de la distribución del retardo (tabla 18) y la velocidad en planta (ecuaciones 1 y 25).
-- @kuligowski2010incendio Análisis de una evacuación de un incendio real en 2008 en un edificio de oficinas de 32 plantas con unas 4.400 personas. Usaron cuestionarios anónimos en papel. Se devolvieron más de 670 y analizaron una muestra de 375 @kuligowski2010incendio[p. 5 y 6]. La espera hasta empezar a bajar fue de 10,4 minutos de media (de 1 a 45 min) @kuligowski2010incendio[Tabla 1, p. 6]. Se mantiene como contexto: ya no fija ningún parámetro del modelo.
-- @averill2005ocupantes Son diapositivas de una conferencia sobre el 11-S (no sobre el atentado de 1993). Se basan en 225 entrevistas en persona, 803 telefónicas y 6 grupos de discusión, sobre unos 15.400 supervivientes @averill2005ocupantes[diap. «Collection of First Person Accounts» y «Building Population»]. De aquí salen los porcentajes de acciones previas a la evacuación @averill2005ocupantes[diap. 25].
-- @galea2012wtc Estudio del 11-S en el WTC realizado en el Reino Unido. De aquí sale el tiempo de respuesta en función de las tareas previas @galea2012wtc[tabla V, p. 513].
-- @sagun2013salidas Estudio sobre qué salida elige la gente al evacuar. Observaron simulacros en tres oficinas abiertas (41, 97 y 86 participantes) con vídeo, contadores y cuestionarios @sagun2013salidas[sec. 3.2.1]. La puerta principal concentró el 92 %, 51 % y 70 % de los evacuados @sagun2013salidas[sec. 4.1.4 y Figura 7]. Su tabla 1 da la probabilidad de elegir la salida principal según la distancia relativa a cada salida @sagun2013salidas[tabla 1, p. 455]. Con simulaciones en EXODUS, que todos usen la puerta principal alarga la evacuación en torno a un 20 % @sagun2013salidas[sec. 4.3 y Tabla 4]; no lo interpretamos como un retardo de la puerta (ver suposiciones).
-- @rinne2010vtt Recogida y análisis de datos de situaciones de evacuación. De aquí sale el flujo mediano de una puerta, 1,03 personas por segundo y metro de ancho @rinne2010vtt[sec. 4.5, p. 28].
+== Introducción y objetivo <sec-intro>
+Nuestro objetivo es construir un simulador que determine el tiempo de salida de un grupo de personas de forma realista, a partir de la estructura detallada de los planos de un edificio que ha de ser desalojado por una emergencia.
 
-== Decisiones y consideraciones
-=== Suposiciones <sec-suposiciones>
-#enum(numbering: "a)", spacing: 1.5em,
-  [*COMPORTAMIENTO EN GRUPO*: No vamos a modelar un sistema de físicas ni las rachas de salida. El estudio @kuligowski2015stairs[sec. 5.4.2 y Apéndice E] observó que las personas no salen por las escaleras de forma uniforme, sino en rachas, porque se influencian entre sí. Lo simplificamos: cada puerta es un servidor de capacidad 1 con un tiempo de paso constante (ver más abajo)],
-  [*CHOQUES Y ADELANTAMIENTO*: Aunque el estudio midió el agrupamiento, no tuvo en cuenta choques y adelantamientos que puedan alterar este flujo de salida @kuligowski2015stairs[sec. 2.2.5 y 6.5], por lo que en este modelo tampoco se tendrá en cuenta.],
-  [*INDIVIDUALIDAD*: Características como la edad, el peso y el cansancio aunque el documento aporta cierta información @kuligowski2015stairs[Resumen ejecutivo], no son características que sean imprescindibles para el tiempo final.
+Ningún estudio da por sí solo todo lo que necesitamos, así que el modelo es un ensamblaje de varias fuentes: de unas sale el comportamiento en la escalera, de otras el retardo antes de moverse, la elección de salida o el flujo por las puertas. Hemos supuesto que, juntas, siguen coincidiendo con la realidad, y esa suposición es lo primero que hay que comprobar.
 
-  Así como tampoco vamos a tener en cuenta factores de personalidad (personas ayudando a otra) y efectos personales encima.],
-  [*Características de la escalera*: No vamos a modelar la forma de la escalera ya que en el propio estudio no se observó un efecto significativo del ancho o altura entre escalones sobre los resultados. @kuligowski2015stairs[Resumen ejecutivo y sec. 6.4]. Solo interviene la longitud de escalera por planta $ell$, derivada de la altura $h$ del edificio, y la velocidad individual medida, que ya incluye el atasco medio dentro de la escalera.],
-  [*CAMINO DESDE LAS HABITACIONES HASTA LAS ESCALERAS*: Aunque este ámbito no se haya tenido en cuenta directamente en el estudio @kuligowski2015stairs[Resumen ejecutivo], podemos ayudarnos de cierta información proporcionada para tomar decisiones realistas:
-    - Consideramos que cada planta tiene la misma cantidad de personas (simulando una oficina).
-    - *Estructura*: cada planta es un grafo. Un nodo es una habitación o un pasillo, con su área $A$. Una conexión es una puerta o un paso, con su longitud $L$ en metros (0 m si es una puerta). Es una hipótesis de diseño: no hemos encontrado planos públicos con resultados de evacuación, y el propio NIST valida su simulación sin geometría interior @kuligowski2015stairs[p. 118, pie de la figura 31].
-    - *Reparto inicial*: las personas aparecen solo en habitaciones, con probabilidad $1 / N_h$ en cada una ($N_h$ = habitaciones de la planta). Es una uniforme discreta (Tema 3, diap. 20).
-    - *Camino*: cada persona sigue el camino más corto (algoritmo de Dijkstra) hasta la salida elegida; su longitud es la suma de las longitudes de las conexiones. Nos apoyamos en que la multitud ante la puerta, las señales y los obstáculos no resultaron significativos @sagun2013salidas[sec. 4.2, pp. 454-455]; sus datos son de oficinas de una o dos plantas con ocupantes que conocían el edificio.
-    - *Velocidad*: a mayor densidad de gente la velocidad se reduce @kuligowski2015stairs[ec. 1, p. 34 y ec. 25, p. 111]. Es $v = "1,2"$ m/s si $D <= "0,54"$ pers/m² y $v = "1,4" (1 - "0,266" D)$ si $D > "0,54"$, con $D$ = personas en el nodo / área del nodo. La curva es continua en $D = "0,54"$. El valor 1,4 m/s (velocidad libre en pasillos del SFPE Handbook) está pendiente de verificar.
-    - *Elección de salida*: la probabilidad de elegir la principal (conocida por todos) depende de $R = d_E / d_P$, el cociente entre la distancia a la salida de emergencia y la distancia a la principal: $p_"princ" = 1 / (1 + e^(-("1,18" + "2,45" ln R)))$. Se ajusta a las medias de la tabla 1 de Sagun (39, 74 y 95 % para $R = 1/2$, $1$ y $2$) @sagun2013salidas[tabla 1, p. 455]. *La deducción de esta fórmula la ha generado una IA*, para tener valores fuera de ese rango; reproduce 37, 77 y 95 %.
-    - *Sin penalización en la principal*: el +20 % de @sagun2013salidas[sec. 4.3 y Tabla 4] es un efecto del reparto desequilibrado entre salidas, no un retardo de la puerta. La hipótesis es que en nuestro modelo salga de la distancia recorrida y de la cola de la puerta.
-    - *Reacción*: cada persona tarda un tiempo en reaccionar. Según el estudio del WTC del 11-S @averill2005ocupantes[diap. 25, «Activities Before Evacuation»] el 46 % cogió sus cosas, el 16 % llamó por teléfono y el 6 % apagó el ordenador (también el 70 % habló con otros, el 30 % ayudó a otros y el 23 % buscó a alguien, que omitimos al no modelar la interacción). Según Galea et al. @galea2012wtc[tabla V y sec. «Response times», p. 513], sin ninguna tarea previa el tiempo de respuesta fue de 1,8 min, y cada tarea de acción añade ≈ 0,97 min (unos 58 s).
+Nos basamos en seis estudios:
 
-      *En resumen* (TL;DR), como hemos dicho que omitimos la interacción por grupos nos quedamos con que cada persona al sonar una alarma tiene un: *46% de coger sus cosas, 16% de llamar a alguien y 6% de apagar el ordenador. Son acciones no excluyentes (tres Bernoulli independientes, $K$ = nº de acciones) y el retardo es una Gamma de media $108 + 58 K$ s* (ver tabla de distribuciones).]
-)
+- *Kuligowski et al. (NIST, 2015).* Simulacros de evacuación grabados en 14 edificios de hasta 62 plantas: cuánto tarda cada persona en empezar a bajar, a qué velocidad baja y cuántas personas hay a la vez en cada tramo#nist[Resumen ejecutivo; tabla 4; sec. 4.1.5, 4.3 y 4.4]. Aporta la velocidad en escalera, la forma del retardo y la velocidad en planta.
+- *Kuligowski (2010).* Incendio real de 2008 en un edificio de oficinas de 32 plantas y unas 4.400 personas, con una muestra de 375 cuestionarios. La espera media hasta empezar a bajar fue de 10,4 min#kul10[p. 5 y 6; tabla 1, p. 6]. Queda como contexto: ya no fija ningún parámetro.
+- *Averill (2005).* Diapositivas sobre el 11-S (no sobre el atentado de 1993), basadas en 225 entrevistas en persona, 803 telefónicas y 6 grupos de discusión. De aquí salen los porcentajes de acciones previas a la evacuación#averill[diap. «Collection of First Person Accounts», «Building Population» y 25].
+- *Galea et al. (2012).* Estudio británico del 11-S. De aquí sale el tiempo de respuesta según las tareas previas#galea[tabla V, p. 513].
+- *Sagun et al. (2013).* Qué salida elige la gente: simulacros en tres oficinas abiertas (41, 97 y 86 participantes), donde la principal concentró el 92 %, 51 % y 70 % de los evacuados#sagun[sec. 3.2.1, 4.1.4 y figura 7]. Su tabla 1 da la probabilidad de elegir la principal según la distancia relativa#sagun[tabla 1, p. 455]. Que todos usen la principal alarga la evacuación en torno a un 20 %#sagun[sec. 4.3 y tabla 4], si las suposiciones coinciden con la realidad deberíamos observar esa proporción.
+- *Rinne et al. (VTT, 2010).* Datos de evacuaciones en Finlandia. De aquí sale el flujo mediano de una puerta, 1,03 personas/s por metro de ancho#vtt[sec. 4.5, p. 28].
 
-=== Sucesos, eventos y flujo de datos <sec-sucesos>
 
-Se ha elegido un enfoque *orientado a procesos*: se describe el recorrido de una persona cualquiera por el edificio, y después se traduce a sucesos (tabla de sucesos de esta sección) para poder implementarlo tanto en Simio como en un lenguaje orientado a eventos.
+=== Pregunta principal <sec-pregunta>
+#align(center)[#grid(columns: (80%))[#text("¿Puede un simulador construido a partir de varias fuentes determinar de forma realista el tiempo de salida de un grupo de personas, dada la estructura detallada de un edificio?", size: 15pt)]]
 
-*Descripción verbal de las acciones del sistema.* El sistema es un edificio de oficinas de $N_f$ plantas con $N_p$ personas por planta, con dos salidas: la *principal* (conocida por todos) y la de *emergencia*. Cada una tiene su escalera y su puerta a la calle. Cada planta es un grafo de habitaciones y pasillos (ver suposiciones).
+La medida de salida es $T_95$, el instante en que ha salido el 95 % de las personas. Se escoge el 95 % y no el 100 % porque el último 5 % tarda muchísimo más en salir y alarga el resultado cuando la mayoría ya ha salido.
+
+El estudio del NIST ya da tiempos de evacuación#nist[sec. 5.6.5 y tabla 19], pero no modela las interacciones antes de entrar en las escaleras ni la elección de puerta, así que esperamos que nuestra simulación se acerque más a la realidad. Esa expectativa también hay que comprobarla (ver @sec-experimentos).
+
+== Descripción del sistema <sec-descripcion>
+
+Se ha elegido un enfoque *orientado a procesos*: se describe el recorrido de una persona cualquiera por el edificio, y después se traduce a sucesos (tabla de sucesos de la sección @sec-sucesos).
+
+*Descripción verbal de las acciones del sistema.* El sistema es un edificio de oficinas de $N_f$ plantas con $N_p$ personas por planta, con dos salidas: la *principal* y la de *emergencia*. Cada una tiene su escalera y su puerta a la calle. Cada planta es un grafo de habitaciones y pasillos (ver #D(2)).
 
 + En $t = 0$ suena la alarma. Todas las personas están en su puesto, en una habitación de su planta elegida de forma uniforme.
-+ Cada persona realiza antes de moverse hasta 3 acciones previas (coger sus cosas, llamar por teléfono, apagar el ordenador). Su retardo se sortea de una Gamma cuya media es un valor base más un coste fijo por cada acción realizada.
-+ Terminado el retardo, elige salida: la principal con probabilidad $p_"princ"$ (función logística de la distancia relativa a ambas salidas) y la de emergencia con el resto.
++ Cada persona realiza antes de moverse hasta seis acciones previas (coger sus cosas, llamar por teléfono, apagar el ordenador, hablar con otros, ayudar a otros, buscar a alguien). Su retardo se sortea de una Gamma cuya media es un valor base más un coste fijo por cada acción realizada (ver #D(5)).
++ Terminado el retardo, elige salida: la principal con probabilidad $p_"princ"$ (función logística de la distancia relativa a ambas salidas) y la de emergencia con el resto (ver #D(10)).
 + Recorre el camino más corto hasta la entrada de la escalera de la salida elegida, nodo a nodo. En cada nodo su velocidad baja si hay mucha densidad de gente.
 + Baja las escaleras hasta la planta baja a una velocidad Normal truncada, observada en los simulacros. No se modelan choques ni adelantamientos.
 + Llega a la puerta de su salida. Si está ocupada se pone en la cola de esa puerta (FIFO). Cruzar la puerta ocupa a la persona un tiempo constante $s = 1 / ("1,03" dot W)$; las dos puertas se comportan igual.
 + Al cruzar la puerta, la persona abandona el sistema y se anota su tiempo de salida.
 
-La simulación termina cuando ha salido el 95 % de las personas (ver condición de finalización en la descripción del modelo).
+== Elementos del modelo <sec-modelo>
+Podemos describir el modelo de la siguiente manera:
+
+#figure(
+  table(
+    columns: (auto, 1fr, 2fr),
+    inset: 5pt,
+    align: left + horizon,
+    table.header([*Elemento*], [*Categoría*], [*Descripción y parámetros*]),
+    [Alarma], [Origen de entidades], [Crea las $N_f dot N_p$ entidades _Persona_ en $t = 0$ (llegada simultánea) y las reparte uniformemente por las habitaciones de cada planta (#dd(3)).],
+    [Habitación / pasillo], [Zona del sistema], [Nodo del grafo de la planta, con área $A$. Su densidad es $D$ = personas en el nodo / $A$ (#dd(2)).],
+    [Conexión (puerta o paso)], [Camino], [Longitud $L$ en metros (0 m si es una puerta). No tiene capacidad propia (#dd(2)).],
+    [Reacción], [Retardo sin cola (capacidad $infinity$)], [Retardo $R tilde "Gamma"(k, theta)$ con media $108 + 58 K$ s. No hay cola: todas las personas reaccionan a la vez (#dd(4, 5, 6)).],
+    [Elección de salida], [Punto de decisión aleatorio], [Bernoulli con $p_"princ"$ logística en $R = d_E / d_P$ (#dd(10)).],
+    [Caminata por planta], [Desplazamiento], [Camino más corto. Velocidad $"1,4"(1 - "0,266" D)$ si $D > "0,54"$ pers/m², y $"1,2"$ m/s si no (#dd(7, 8)).],
+    [Escalera principal / de emergencia], [Desplazamiento], [Tiempo $= (f dot ell) / v$, con $f$ las plantas a bajar y $ell$ la longitud de escalera por planta. $v$ Normal(0,44; 0,19) truncada en $["0,07"; "1,7"]$ m/s (#dd(9)).],
+    [Puerta principal / de emergencia], [Recurso con cola FIFO], [Tiempo de proceso constante $s = 1 / ("1,03" dot W)$, igual en las dos puertas (#dd(12)). Donde $W$ puede ser el ancho de la puerta principal, de emergencia  o del resto.],
+    [Exterior], [Salida del sistema], [Recibe a las personas y registra $t_"sal,i"$.],
+  ),
+  caption: [Elementos del modelo y categoría teórica a la que pertenece cada uno.],
+) <tab-elementos>
+
+
+*Entidad.* Existe un único tipo, *Persona*, con los atributos: identificador, planta $f$, habitación inicial, acciones previas ($K$), retardo $R_i$, salida elegida, ruta (lista de nodos), distancias $d_P$ y $d_E$ a las dos salidas, tiempo de escalera $t_"esc,i"$, instante de llegada a la puerta $t_"ll,i"$ e instante de salida $t_"sal,i"$.
+
+*Recursos.* Dos: la puerta principal y la de emergencia, de capacidad 1 cada una y con ancho $W$. La escalera también se modela como recurso porque se tarda un tiempo en bajar. Las puertas entre habitaciones no son recursos: son conexiones de longitud 0 m. Las habitaciones son recursos con tanta capacidad como puertas tenga, la frecuencia de salida viene dada por las puertas mediante la fórmula #D(12).
+
+*Colas.* Una cola FIFO por cada recurso.
+
+
+=== Variables del modelo <sec-variables>
+
+#figure(
+  table(
+    columns: (auto, 2fr, 1fr),
+    inset: 5pt,
+    align: left + horizon,
+    table.header([*Tipo*], [*Variables*], [*Naturaleza*]),
+    [Entrada], [- $N_f$, $N_p$,
+      - altura $h$,
+      - ancho de puerta $W$ (0,8 m por defecto),
+      - grafo de cada planta (áreas $A$ y longitudes $L$)], [Los fija el usuario],
+    [Parámetros], [
+      - longitud de escalera por planta $ell = h/(N_f-1)$,
+      - probabilidades de acciones previas,
+      - retardo base, coste por acción, $k$,
+      - coeficientes de la logística,
+      - parámetros de velocidad,
+      - flujo específico de puerta], [Pueden ajustarse en la configuración],
+    [Entrada aleatoria], [$K$, retardo $R$, salida elegida, habitación inicial, velocidad en escalera], [Aleatorias (ver tabla de distribuciones)],
+    [Estado], [Reloj; nº de personas en cada nodo; cola e instante en que queda libre cada puerta; nº de evacuados], [Dependen de su valor anterior],
+    [Acumuladores], [Evacuados por cada puerta, suma de esperas en cola, espera máxima, tamaño máximo de cola, $T_95$ y $T_100$ de la réplica], [Se inician a 0],
+    [Salida], [$T_95$ (tiempo hasta que sale el 95 %), $T_100$, % de personas por cada puerta, espera media en cola de cada puerta, tamaño máximo de cada cola, flujo medio de cada puerta], [Aleatorias (dependen de entradas aleatorias)],
+  ),
+  caption: [Variables de entrada, estado y salida del modelo.],
+) <tab-variables>
+
+La salida principal del estudio es $T_95$ de cada réplica; las demás se recogen porque es mejor registrar más medidas de las necesarias que quedarse sin datos.
+
+
+
+== Estructura lógica <sec-estructura>
+#figure(
+  pendiente[Esquema del recorrido de una entidad _Persona_ por el modelo. \ Se debate en la conversación antes de dibujarlo.],
+  caption: [Estructura lógica del modelo (pendiente).],
+) <fig-modelo>
+
+== Distribuciones de probabilidad <sec-dist>
+#figure(
+  pendiente[Tabla de variables aleatorias de entrada y sus distribuciones. \ Se debate en la conversación antes de fijarla. \ Valores provisionales: ver el registro de decisiones (#dd(4, 5, 8, 9, 10)).],
+  caption: [Distribuciones de probabilidad de las variables aleatorias de entrada (pendiente).],
+  kind: table,
+) <tab-dist>
+
+== Sucesos y flujo de datos <sec-sucesos>
 
 *Tabla de sucesos.* Hay seis tipos de sucesos. Los planificados ocurren en un instante calculado de antemano; los condicionales dependen del estado del sistema.
 
@@ -182,7 +271,7 @@ La simulación termina cuando ha salido el 95 % de las personas (ver condición 
     align: left + horizon,
     table.header([*Suceso*], [*Tipo*], [*Condición de activación*], [*Acciones (datos que lee y escribe)*]),
     [Inicio de la simulación], [Planificado], [Reloj $= 0$.],
-    [Crea las $N_f dot N_p$ personas. Para cada una sortea y escribe en sus atributos: planta, habitación, $K$ y retardo $R_i$. Pone a cero contadores y colas, y deja cada puerta libre. Programa un Fin de reacción en $R_i$ para cada persona.],
+    [Crea las $N_f dot N_p$ personas, se colocan en las colas de las habitaciones y para cada una se elige retardo de salida $R_i$. Pone a cero contadores y el resto de colas, y deja cada puerta libre.],
     [Fin de reacción], [Planificado], [Reloj $= R_i$ de la persona $i$.],
     [Calcula por Dijkstra la distancia a cada salida y la ruta (lee el grafo), obtiene $R$ y $p_"princ"$ y sortea la salida. Escribe salida elegida, ruta y tiempo de bajada de escalera $t_"esc,i"$. Programa la primera Llegada a nodo.],
     [Llegada a nodo], [Planificado], [Reloj $=$ instante en que $i$ llega al siguiente nodo de su ruta.],
@@ -197,9 +286,12 @@ La simulación termina cuando ha salido el 95 % de las personas (ver condición 
   caption: [Sucesos del modelo, con su condición de activación y las acciones que ejecutan.],
 ) <tab-sucesos>
 
-*Puertas.* Cada puerta es un servidor de capacidad 1 con cola FIFO. Una persona tarda en cruzarla
+
+
+*Puertas.* Cada puerta es un servidor de capacidad 1 con cola FIFO. Cruzarla lleva
 $ s = 1 / ("1,03" dot W) $
-donde $W$ es el ancho de la puerta (0,8 m por defecto, lo que da $s approx "1,21"$ s) y $"1,03"$ personas/s por metro es la mediana del flujo específico medido @rinne2010vtt[sec. 4.5, p. 28]. Como alternativa, el mismo estudio ofrece un ajuste lineal (flujo $= "0,59" W + "0,60"$), que con $W = "0,8"$ m daría $"0,93"$ s por persona. Las rachas de salida del NIST (proceso de Hawkes @kuligowski2015stairs[sec. 5.4.2 y Apéndice E]) quedan fuera del modelo base.
+con $W$ el ancho de la puerta (0,8 m por defecto, es decir $s approx "1,21"$ s). De dónde sale el 1,03 y qué alternativas hay: #dd(12).
+
 
 *Flujo de datos.* La figura siguiente muestra cómo se mueven los datos entre las rutinas del modelo (esquema de dos fases con avance por sucesos, como en los apuntes de la asignatura).
 
@@ -229,151 +321,218 @@ donde $W$ es el ancho de la puerta (0,8 m por defecto, lo que da $s approx "1,21
   caption: [Flujo de datos entre las rutinas del modelo. En amarillo, los datos; en verde, las rutinas.],
 ) <fig-flujo>
 
-=== Distribuciones de probabilidad
-Estas son las variables aleatorias de entrada. Las demás entradas son deterministas (por ejemplo, el tiempo de paso por la puerta $s$; ver la tabla de variables en la descripción del modelo). Que cada una siga la familia indicada es una hipótesis de modelado: se justifica por los estudios citados y por el criterio de los apuntes (distribuciones teóricas antes que empíricas, y las más simples cuando no hay datos de ajuste).
 
-#figure(
-  table(
-    columns: (1fr, 1fr, 1fr),
-    inset: 9pt,
-    align: left + horizon,
-    table.header([*Variable*], [*Distribución*], [*Valor*]),
-    [Acciones previas (coger cosas, llamar, apagar el ordenador)], [Tres Bernoulli independientes], [$p = "0,46"$; $"0,16"$; $"0,06"$],
-    [Retardo de reacción $R$], [Gamma con media dada por $K$ (nº de acciones, $K in {0,1,2,3}$)], [$R tilde "Gamma"(k, theta)$ con $k = "2,3"$ y $theta = (108 + 58 K) / "2,3"$ s. Media $108 + 58 K$ s; desviación igual a la media dividida por $sqrt("2,3")$],
-    [Habitación inicial], [Uniforme discreta sobre las habitaciones de la planta], [$P = 1 / N_h$],
-    [Salida elegida], [Bernoulli (principal / emergencia) con $p$ logística], [$p_"princ" = 1 / (1 + e^(-("1,18" + "2,45" ln R)))$, con $R = d_E / d_P$],
-    [Velocidad en planta], [Determinista dada la densidad $D$ del nodo: $v = "1,4"(1 - "0,266" D)$ si $D > "0,54"$ pers/m², y $v = "1,2"$ m/s si no], [$D$ = personas en el nodo / área],
-    [Velocidad en escalera], [Normal truncada], [$mu = "0,44"$ m/s, $sigma = "0,19"$ m/s, en $["0,07"; "1,7"]$],
-  ),
-  caption: [Distribuciones de probabilidad de las variables aleatorias de entrada.],
-) <tab-dist>
+== Condiciones de la simulación <sec-condiciones>
+- *Condiciones iniciales*: reloj a 0, todas las personas en sus habitaciones (ninguna ha reaccionado), colas vacías, puertas libres y contadores a 0.
+- *Condición de finalización*: ha salido el 95 % de las personas, es decir, evacuados $>= ceil("0,95" dot N)$. Se puede cambiar a "han salido todas" para medir $T_100$.
+- *Tipo de simulación*: finita (terminal), sin calentamiento. Cada réplica usa semillas distintas, y los resultados se promedian entre réplicas.
 
-El parámetro $k$ de la Gamma sale de ajustar por momentos los Weibull de las 14 escaleras de los edificios 4 a 8 @kuligowski2015stairs[tabla 18, p. 114], ponderados por ocupantes (tabla 12, p. 89; total 4.250): media 176,9 s, desviación 116,4 s y $k = "2,31"$. Solo tomamos la forma $k$; la media la fija Galea ($108 + 58 K$ s). Al no tener los datos individuales no hay contraste $chi^2$ ni de Kolmogorov-Smirnov. El tiempo del NIST incluye la caminata y viene de simulacros, así que esta dispersión es una cota alta.
 
-== Descripción del modelo <sec-modelo>
-Según el guion de la asignatura, el modelo se describe mediante sus elementos (entidades, atributos, variables, recursos, colas y acumuladores), su estructura lógica y las condiciones de la simulación.
 
-=== Elementos del modelo
+== Experimentos <sec-experimentos>
+#pendiente[Las pruebas están por definir. \ La idea es simular un edificio concreto, con sus plantas especificadas, y analizar los resultados de salida para comprobar si las fuentes ensambladas dan resultados coherentes con la realidad. Qué se mide y con qué se compara se decide más adelante.]
 
+
+
+= Parte II: Decisiones de modelado
+En esta parte se justifica *por qué* el modelo es como es. Cada decisión tiene un identificador (D1, D2…) al que se refiere la Parte I, y un tipo que dice de dónde viene.
+
+== Criterio y tipos de decisión <sec-criterio>
 #figure(
   table(
     columns: (auto, 1fr, 2fr),
     inset: 5pt,
     align: left + horizon,
-    table.header([*Elemento*], [*Tipo (Simio)*], [*Descripción y parámetros*]),
-    [Alarma], [_Source_], [Crea las $N_f dot N_p$ entidades _Persona_ en $t = 0$ (llegada simultánea) y las reparte uniformemente por las habitaciones de cada planta.],
-    [Habitación / pasillo], [_Node_], [Nodo del grafo de la planta, con área $A$. Su densidad es $D$ = personas en el nodo / $A$.],
-    [Conexión (puerta o paso)], [_Path_], [Longitud $L$ en metros (0 m si es una puerta). No tiene capacidad propia.],
-    [Reacción], [_Server_ (capacidad $infinity$)], [Retardo $R tilde "Gamma"(k, theta)$ con media $108 + 58 K$ s. No hay cola: todas las personas reaccionan a la vez.],
-    [Elección de salida], [_Decision_], [Bernoulli con $p_"princ"$ logística en $R = d_E / d_P$.],
-    [Caminata por planta], [_Path_ / _TimePath_], [Camino más corto (Dijkstra). Velocidad $"1,4"(1 - "0,266" D)$ si $D > "0,54"$ pers/m², y $"1,2"$ m/s si no.],
-    [Escalera principal / de emergencia], [_Path_], [Tiempo $= (f dot ell) / v$, con $f$ las plantas a bajar y $ell$ la longitud de escalera por planta. $v$ Normal(0,44; 0,19) truncada en [0,07; 1,7] m/s.],
-    [Puerta principal / de emergencia], [_Server_ (capacidad 1) con cola FIFO], [Tiempo de proceso constante $s = 1 / ("1,03" dot W)$, igual en las dos puertas.],
-    [Exterior], [_Sink_], [Recibe a las personas y registra $t_"sal,i"$.],
+    table.header([*Tipo*], [*Significa*], [*Cómo se justifica*]),
+    [*T*], [Tomada de un estudio], [Valor o forma con cita de la fuente.],
+    [*O*], [Observada en los estudios y no modelada], [Se dice qué observan y por qué la omitimos.],
+    [*H*], [Hipótesis propia], [No hay dato en las fuentes: se dice el motivo y el límite.],
+    [*E*], [Sustituida o eliminada], [Estaba en el modelado inicial; qué la sustituyó y qué nos hizo cambiarla está en la Parte III.],
   ),
-  caption: [Elementos del modelo y su correspondencia con objetos de Simio.],
-) <tab-elementos>
+  caption: [Tipos de decisión.],
+) <tab-tipos>
 
-*Entidad.* Existe un único tipo, *Persona*, con los atributos: identificador, planta $f$, habitación inicial, nº de acciones previas $K$, retardo $R_i$, salida elegida, ruta (lista de nodos), distancias $d_P$ y $d_E$ a las dos salidas, tiempo de escalera $t_"esc,i"$, instante de llegada a la puerta $t_"ll,i"$ e instante de salida $t_"sal,i"$.
+== Registro de decisiones <sec-decisiones>
+#[
+  #show figure: set block(breakable: true)
+  #figure(
+    text(size: 9pt, table(
+      columns: (auto, 3fr, auto, 1.5fr, 3fr),
+      inset: 4pt,
+      align: left + top,
+      table.header([*ID*], [*Decisión y valor*], [*Tipo*], [*Fuente*], [*Por qué y límites*]),
 
-*Recursos.* Dos: la puerta principal y la de emergencia, de capacidad 1 cada una y con ancho $W$. La escalera no se modela como recurso, porque no se tienen en cuenta adelantamientos ni choques en ella. Las puertas entre habitaciones no son recursos: son conexiones de longitud 0 m.
+      table.cell(colspan: 5, fill: luma(235))[*Edificio y estructura*],
+      [#dec(1)], [*Datos del edificio.* Entrada: $N_f$ plantas con $N_p$ personas cada una (como en una oficina), altura $h$ (de ella sale la longitud de escalera por planta $ell$) y ancho de puerta $W$ ("0,8" m por defecto).],
+      [H], [—],
+      [Hipótesis nuestras. $W = "0,8"$ m está dentro de lo medido: las puertas de 0,7 a 2,0 m dieron flujos parecidos#vtt[sec. 4.5, p. 25]. Para las escaleras cada tramo mide $ell = h/(N-1)$, porque consideramos que la escalera empieza desde el suelo de la planta más alta hasta el  suelo del bajo.],
 
-*Colas.* Una cola FIFO por puerta. Es el único sitio donde una persona espera a otras.
+      [#dec(2)], [*Estructura de la planta.* Cada planta es un grafo. Nodo: habitación o pasillo, con área $A$. Conexión: puerta o paso, con longitud $L$ en metros (0 m si es una puerta).],
+      [H], [Apoyo: NIST#nist[p. 118, figura 31]],
+      [Hipótesis de diseño: no hay planos públicos con resultados de evacuación, y el propio NIST valida su simulación sin geometría interior. El grafo es lo mínimo que permite calcular caminos y densidad por zona.],
 
-#figure(
-  text(size: 8pt, diagram(
-    spacing: (9mm, 13mm),
-    node-inset: 6pt,
-    edge-stroke: 0.7pt,
-    node((0, 1), align(center)[*Alarma* \ #text(size: 6.5pt)[Source: $N_f dot N_p$ \ personas en $t = 0$]], shape: fletcher.shapes.pill, name: <alarma>, fill: rgb("#e3f1ef"), stroke: 0.8pt + rgb("#2f6f68")),
-    node((1, 1), align(center)[*Reacción* \ #text(size: 6.5pt)[Server cap. $infinity$ \ Gamma, media $108 + 58 K$ s]], name: <reac>, fill: rgb("#e3f1ef"), stroke: 0.8pt + rgb("#2f6f68")),
-    node((2, 1), [¿Salida?], shape: fletcher.shapes.diamond, name: <dec>, fill: rgb("#3b7dc4"), stroke: 0.8pt + rgb("#3b7dc4"), inset: 3pt),
-    node((3, 0), align(center)[*Caminata* \ #text(size: 6.5pt)[$"1,4"(1 - "0,266" D)$]], name: <cp>, fill: rgb("#e3f1ef"), stroke: 0.8pt + rgb("#2f6f68")),
-    node((4, 0), align(center)[*Escalera principal* \ #text(size: 6.5pt)[$f dot ell$ m; N(0,44; 0,19)]], name: <ep>, fill: rgb("#e3f1ef"), stroke: 0.8pt + rgb("#2f6f68")),
-    node((5, 0), align(center)[*Puerta principal* \ #text(size: 6.5pt)[cap. 1, FIFO \ $s = 1 / ("1,03" W)$]], name: <pp>, fill: rgb("#e3f1ef"), stroke: 0.8pt + rgb("#2f6f68")),
-    node((3, 2), align(center)[*Caminata* \ #text(size: 6.5pt)[$"1,4"(1 - "0,266" D)$]], name: <ce>, fill: rgb("#e3f1ef"), stroke: 0.8pt + rgb("#2f6f68")),
-    node((4, 2), align(center)[*Escalera emergencia* \ #text(size: 6.5pt)[$f dot ell$ m; N(0,44; 0,19)]], name: <ee>, fill: rgb("#e3f1ef"), stroke: 0.8pt + rgb("#2f6f68")),
-    node((5, 2), align(center)[*Puerta emergencia* \ #text(size: 6.5pt)[cap. 1, FIFO \ $s = 1 / ("1,03" W)$]], name: <pe>, fill: rgb("#e3f1ef"), stroke: 0.8pt + rgb("#2f6f68")),
-    node((6, 1), align(center)[*Exterior* \ #text(size: 6.5pt)[Sink: registra $T_i$]], shape: fletcher.shapes.pill, name: <sink>, fill: rgb("#e3f1ef"), stroke: 0.8pt + rgb("#2f6f68")),
-    edge(<alarma>, <reac>, "->"),
-    edge(<reac>, <dec>, "->"),
-    edge(<dec>, (2, 0), <cp>, "->", [$p_"princ"$], label-side: left),
-    edge(<dec>, (2, 2), <ce>, "->", [$1 - p_"princ"$], label-side: right),
-    edge(<cp>, <ep>, "->", [$d_i$ m]),
-    edge(<ep>, <pp>, "->"),
-    edge(<ce>, <ee>, "->", [$d_i$ m]),
-    edge(<ee>, <pe>, "->"),
-    edge(<pp>, (6, 0), <sink>, "->"),
-    edge(<pe>, (6, 2), <sink>, "->"),
-  )),
-  caption: [Estructura lógica del modelo: recorrido de una entidad _Persona_ (en el mismo estilo que el esquema de ejemplo del guion).],
-) <fig-modelo>
+      [#dec(3)], [*Reparto inicial.* Las personas aparecen solo en habitaciones, con $P = 1 / N_h$ en cada una ($N_h$ = habitaciones de la planta).],
+      [H], [Tema 3, diap. 20 (uniforme discreta)],
+      [El NIST reparte a los agentes aleatoriamente por plantas, pero no dentro de ellas: el reparto por habitaciones es elección nuestra.],
 
-=== Variables del modelo <sec-variables>
+      table.cell(colspan: 5, fill: luma(235))[*Persona antes de moverse*],
+      [#dec(4)], [*Acciones previas.* Seis Bernoulli independientes: coger sus cosas ("0,46"), llamar por teléfono ("0,16"), apagar el ordenador ("0,06"), hablar con otros ("0,70"), ayudar a otros ("0,30") y buscar a alguien ("0,23").],
+      [T], [Averill#averill[diap. 25]],
+      [Son porcentajes del 11-S. Límite: se toman independientes aunque son marginales.],
+
+      [#dec(5)], [*Retardo de reacción.* $R tilde "Gamma"(k, theta)$ con $k = "2,3"$ y media $108 + 58 K$ s, con $K$ = nº de acciones previas (de 0 a 6). Desviación = media / $sqrt(k)$.],
+      [T], [Galea (media)#galea[tabla V y sec. «Response times», p. 513]; NIST ($k$)#nist[tabla 18, p. 114; tabla 12, p. 89]],
+      [Un valor fijo ignora la variabilidad: el NIST mide unos 116 s de desviación sobre unos 177 s de media. Sin tareas previas la respuesta tardó 1,8 min (108 s) y cada acción añade ≈ 58 s. $k = "2,31"$ sale de ajustar por momentos los Weibull de las escaleras del NIST (edificios 4 a 8); solo tomamos $k$. Límites: ese tiempo incluye la caminata y viene de simulacros, así que la dispersión es una cota alta; sin datos individuales no hay contraste de bondad; las medias de Galea salen de muestras muy pequeñas.],
+
+      [#dec(6)], [*Todas las acciones previas cuestan lo mismo:* ≈ 58 s cada una, incluida «hablar con otros».],
+      [H], [Galea],
+      [Galea da un coste mayor a las tareas de información, pero no las separamos: las seis cuestan 58 s cada una. Es una simplificación nuestra.],
+
+      table.cell(colspan: 5, fill: luma(235))[*Movimiento*],
+      [#dec(7)], [*Camino por la planta.* El más corto (Dijkstra) hasta la salida elegida; su longitud es la suma de las longitudes de las conexiones.],
+      [H], [Sagun#sagun[sec. 4.2, pp. 454-455]],
+      [Es la opción más simple y la de por defecto: se probarán otras. Nos apoyamos en que la multitud, las señales y los obstáculos no resultaron significativos. Límite: oficinas de una o dos plantas con ocupantes que conocían el edificio.],
+
+      [#dec(8)], [*Velocidad por planta.* Determinista según la densidad $D$ del nodo (personas en el nodo / área): $v = "1,2"$ m/s si $D <= "0,54"$ pers/m², y $v = "1,4" (1 - "0,266" D)$ si $D > "0,54"$.],
+      [T], [NIST#nist[ec. 1, p. 34 y ec. 25, p. 111] (SFPE Handbook)],
+      [Con 1,4 la curva es continua en $D = "0,54"$. *Pendiente verificar el 1,4 m/s* (velocidad libre en pasillos del SFPE Handbook): en el texto extraído del PDF la constante sale ilegible.],
+
+      [#dec(9)], [*Escalera.* Sin cola propia. $v tilde$ Normal(0,44; 0,19) truncada en $["0,07"; "1,7"]$ m/s. Tiempo $= (f dot ell) / v$.],
+      [T], [NIST#nist[tabla 5, p. 63]],
+      [La velocidad medida ya incluye el atasco medio dentro de la escalera; añadir una cola la penalizaría dos veces. Se trunca en el rango observado.],
+
+      table.cell(colspan: 5, fill: luma(235))[*Elección de salida*],
+      [#dec(10)], [*Elección de salida.* Bernoulli con $p_"princ" = 1 / (1 + e^(-("1,18" + "2,45" ln R)))$ y $R = d_E / d_P$ (distancia a la emergencia entre distancia a la principal).],
+      [H], [Sagun, tabla 1#sagun[tabla 1, p. 455]],
+      [La preferencia depende de la distancia relativa. Ajuste a los tres puntos de Sagun (39, 74 y 95 % para $R = 1/2$, $1$ y $2$). *La deducción la ha generado una IA* (ver @sec-logistica). Límites: oficinas de una o dos plantas; fuera de $R in [1/2, 2]$ es extrapolación.],
+
+      [#dec(11)], [*Sin penalización del 20 % en la principal.*],
+      [E], [Sagun#sagun[sec. 4.3 y tabla 4]],
+      [Con todos por la principal el tiempo sube un 20-21 %, pero es un efecto del reparto desequilibrado, no un retardo de la puerta. Esperamos que salga de la distancia recorrida y de la cola de la puerta.],
+
+      table.cell(colspan: 5, fill: luma(235))[*Puertas*],
+      [#dec(12)], [*Puerta.* Servidor de capacidad 1 con cola FIFO y tiempo de paso constante $s = 1 / ("1,03" dot W)$ ($s approx "1,21"$ s con $W = "0,8"$ m).],
+      [T], [VTT#vtt[sec. 4.5, p. 28]],
+      [1,03 personas/s por metro es la mediana medida. Un ajuste lineal alternativo (flujo $= "0,59" W + "0,60"$) daría $"0,93"$ s#vtt[figura 11, p. 26].],
+
+      table.cell(colspan: 5, fill: luma(235))[*Observado en los estudios y no modelado, o sustituido*],
+      [#dec(13)], [*Comportamiento en grupo.* No se modela: ni el agrupamiento en la escalera ni hablar, ayudar o buscar a alguien durante el movimiento. Solo se recoge su efecto en el retardo previo (#dd(5)).],
+      [O], [NIST#nist[sec. 5.4.2]; Averill#averill[diap. 25]],
+      [Los estudios lo observan (por ejemplo, seguir a un líder acelera la salida), pero no hay datos para hacerlo a nivel de individuo.],
+
+      [#dec(14)], [*Choques y adelantamientos.* No se modelan.],
+      [O], [NIST#nist[sec. 2.2.5 y 6.5]],
+      [El estudio midió el agrupamiento pero no tuvo en cuenta choques ni adelantamientos, y nosotros tampoco.],
+
+      [#dec(15)], [*Individualidad.* Edad, peso, cansancio, personalidad y efectos personales no se modelan.],
+      [O], [NIST#nist[Resumen ejecutivo]],
+      [No son imprescindibles para el tiempo final.],
+
+      [#dec(16)], [*Forma de la escalera.* No se modela. Solo intervienen $ell$ y la velocidad individual medida.],
+      [O], [NIST#nist[Resumen ejecutivo y sec. 6.4]],
+      [El NIST no observó un efecto significativo del ancho ni de la altura del escalón.],
+
+      [#dec(17)], [*Rachas de salida por la puerta (proceso de Hawkes).* Fuera del modelo base; sustituidas por #dd(12).],
+      [E], [NIST#nist[sec. 5.4.2 y apéndice E]],
+      [Sus parámetros vienen de la tabla 13 del NIST, que recoge tiempos de recorrido de escalera y no salidas por una puerta, y el informe avisa de que su significado físico es menos claro#nist[tabla 13, p. 90; sec. 5.7, nota 27]. La tabla 12 sí representa el flujo por la puerta de la base, pero sus parámetros son muy distintos y no los hemos probado. El flujo medio de 0,42 personas/s es un flujo observado, no la capacidad de una puerta. Además, la velocidad ya depende de la densidad: dejarlo penalizaría dos veces. Y no figura en el Tema 3.],
+
+      [#dec(18)], [*Weibull del NIST para el retardo.* Descartada; sustituida por la Gamma de #dd(5).],
+      [E], [NIST#nist[tabla 18, p. 114]],
+      [Ese tiempo incluye la caminata y viene de simulacros. La Gamma modela el tiempo para completar una tarea (Tema 3, diap. 17).],
+    )),
+    caption: [Registro de decisiones de modelado.],
+    kind: table,
+  ) <tab-decisiones>
+]
+
+== Derivación de la elección de salida <sec-logistica>
+La tabla 1 de Sagun solo da tres puntos: la probabilidad de elegir la principal es del 39, 74 y 95 % para $R = 1/2$, $1$ y $2$. La idea inicial era interpolar entre ellos, pero eso no dice qué pasa fuera de ese rango de $R$. Una logística sí: da siempre una probabilidad entre 0 y 1, tiende a 0 cuando $R -> 0$ (la emergencia está mucho más cerca) y a 1 cuando $R -> infinity$.
+
+Se plantea $"logit"(p) = ln(p / (1 - p)) = a + b ln R$ y se ajusta por mínimos cuadrados a los tres puntos:
 
 #figure(
   table(
-    columns: (auto, 2fr, 1fr),
+    columns: 4,
     inset: 5pt,
-    align: left + horizon,
-    table.header([*Tipo*], [*Variables*], [*Naturaleza*]),
-    [Entrada (parámetros)], [$N_f$, $N_p$, altura $h$, longitud de escalera por planta $ell$, ancho de puerta $W$ (0,8 m por defecto), grafo de cada planta (áreas $A$ y longitudes $L$), nodos de las dos salidas, probabilidades de acciones previas, retardo base y coste por acción, $k$, coeficientes de la logística, parámetros de velocidad, flujo específico de puerta], [Deterministas (los fija el usuario)],
-    [Entrada aleatoria], [$K$, retardo $R$, salida elegida, habitación inicial, velocidad en escalera], [Aleatorias (ver tabla de distribuciones)],
-    [Estado], [Reloj; nº de personas en cada nodo (da $D$); cola e instante en que queda libre cada puerta; nº de evacuados], [Dependen de su valor anterior],
-    [Atributos], [Los de la entidad _Persona_ (arriba)], [Por entidad],
-    [Acumuladores], [Evacuados por cada puerta, suma de esperas en cola, espera máxima, tamaño máximo de cola, $T_95$ y $T_100$ de la réplica], [Se inician a 0],
-    [Salida], [$T_95$ (tiempo hasta que sale el 95 %), $T_100$, % de personas por cada puerta, espera media en cola de cada puerta, tamaño máximo de cada cola, flujo medio de cada puerta], [Aleatorias (dependen de entradas aleatorias)],
+    align: center + horizon,
+    table.header([*$R$*], [*$ln R$*], [*$p$ (Sagun)*], [*$"logit"(p)$*]),
+    [$1/2$], [$-"0,693"$], [$"0,39"$], [$-"0,447"$],
+    [$1$], [$0$], [$"0,74"$], [$"1,046"$],
+    [$2$], [$"0,693"$], [$"0,95"$], [$"2,944"$],
   ),
-  caption: [Variables de entrada, estado y salida del modelo.],
-) <tab-variables>
+  caption: [Puntos de Sagun en escala logit.],
+) <tab-logit>
 
-La salida principal del estudio es $T_95$ de cada réplica; las demás se recogen porque, como indican los apuntes, es mejor registrar más medidas de las necesarias que quedarse sin datos.
+Como los $ln R$ son simétricos respecto a 0, la pendiente es $b = (y_3 - y_1) / (2 ln 2) approx "2,45"$ y la ordenada es la media de los $"logit"$, $a approx "1,18"$. La fórmula equivale a $"odds" = e^a R^b approx "3,26" dot R^("2,45")$: las probabilidades de elegir la principal frente a la emergencia crecen como una potencia de $R$. Reproduce 37, 77 y 95 %. Esto ha sido deribado por la IA ante una solución a los bordes dados por la interpolación.
 
-=== Condiciones de la simulación <sec-condiciones>
-
-- *Condiciones iniciales*: reloj a 0, todas las personas en sus habitaciones (ninguna ha reaccionado), colas vacías, puertas libres y contadores a 0.
-- *Condición de finalización*: ha salido el 95 % de las personas, es decir, evacuados $>= ceil("0,95" dot N)$. Se puede cambiar a "han salido todas" para medir $T_100$.
-- *Tipo de simulación*: finita (terminal), sin calentamiento. Cada réplica usa semillas distintas, y los resultados se promedian entre réplicas.
-
-== Pregunta y experimentos <sec-experimentos>
-El objetivo de hacer esta simulación sobre los datos del documento @kuligowski2015stairs es hacer que se parezcan lo máximo posible y responder a la siguiente pregunta principal:
-
-#align(center)[#grid(columns: (80%))[#text("¿Cuál es el tiempo de salida medio del 95% de las personas para un edificio dado?", size: 15pt)]]
-
-Aunque el estudio lo responda @kuligowski2015stairs[sec. 5.6.5 y Tabla 19], este no modela interacciones antes de entrar en las escaleras y elecciones de puertas principales; por lo que nuestra simulación esperamos que de unos resultado más reales.
-
-Se escoge el 95% y no el 100% porque el último 5% tarda muchísimo más en salir, por lo que alarga muchísimo el resultado final cuando la mayoría de personas ya han salido.
+== Limitaciones <sec-limitaciones>
+- No se modela el comportamiento en grupo ni los choques y adelantamientos: los estudios lo observan, pero no hay datos para hacerlo a nivel de individuo (#dd(13, 14)).
+- La dispersión del retardo (Gamma con $k = "2,3"$) es una cota alta: el tiempo del NIST incluye la caminata y viene de simulacros. El ajuste es por momentos, sin contraste de bondad, y las medias de Galea salen de muestras pequeñas (11, 6 y 2 personas) y no son lineales con el número de acciones (#dd(5)).
+- La fórmula logística de elección de salida es una deducción generada por IA a partir de tres puntos, y se apoya en oficinas de una o dos plantas (#dd(10)).
+- La constante 1,4 m/s de la velocidad en planta está pendiente de verificar en el SFPE Handbook (#dd(8)).
+- No se modelan las rachas de salida por la puerta (Hawkes) (#dd(17)).
+- La estructura de la planta como grafo es una hipótesis de diseño sin planos reales con resultados con los que contrastarla (#dd(2)).
 
 
-Además de la pregunta principal, el modelo permite responder a estas otras:
 
-+ ¿Cuánto cambia el tiempo si todos usan la salida principal (frente a la elección según la distancia relativa a cada salida)?
-+ ¿Cuánto pesan las acciones previas a la evacuación (coger cosas, llamar, apagar el ordenador)?
-+ ¿Cómo crece el tiempo con la altura y la población del edificio?
-+ ¿Cuánto influye el ancho de las puertas?
+= Parte III: Cambios respecto al modelado inicial
+Esta parte recoge qué ha cambiado respecto al modelado inicial y, sobre todo, qué nos hizo darnos cuenta y cambiarlo. En cada apartado, las citas muestran lo que decía antes; la justificación de lo que hay ahora está en el registro de decisiones (Parte II). Los cambios que responden a un mismo motivo se agrupan bajo un solo título, aunque toquen varios apartados. La línea «Afecta a» enlaza con el lugar donde ya está aplicado.
 
-*Experimentos.* En todos se simulan $R = 30$ réplicas por configuración, con semillas distintas, y se da la media de $T_95$ con su intervalo de confianza al 95 %. El escenario base es un edificio de 10 plantas con 40 personas por planta (valores de ejemplo, ajustables), puertas de 0,8 m y los parámetros de la tabla de distribuciones.
+== De un rectángulo a un grafo <cambio-grafo>
+#antes[Entrada: $N_f$, $N_p$, dimensiones de la planta $L times A$, posiciones de las dos salidas, $ell$, $p_"princ"$, factor de penalización $f_"princ" = "1,2"$, $v_0$, $mu$, $alpha$ y $beta$.]
+#antes[El tamaño de las plantas y el número de habitaciones vendrá dado por el usuario final, pero las rutas que siguen las personas en el modelo serán en línea recta, por lo que el tiempo vendrá dado por esa línea hacia la salida.]
+#antes[Posición en la planta: uniforme en el rectángulo de la planta.]
+#antes[Camina en línea recta hasta la entrada de la escalera de la salida elegida. Su velocidad baja si hay mucha densidad de gente en la planta.]
+*Qué nos hizo cambiar.* Al plantearnos un simulador que parta de la estructura detallada de los planos, vimos que un rectángulo con rutas en línea recta no permite hablar de habitaciones, pasillos ni puertas, ni calcular la densidad por zona. De ahí salió el grafo, y el resto cambió en cadena: el edificio pasa a describirse con la altura $h$ (de ella sale $ell$), el ancho de puerta $W$ y el grafo de cada planta; las personas aparecen en habitaciones y no en un punto cualquiera del rectángulo; y el camino pasa a ser el más corto (Dijkstra), ya no una recta. Los parámetros de penalización y de Hawkes dejan de ser entrada (ver los cambios de elección de salida y de congestión más abajo).
+#afecta(dd(1, 2, 3, 7), [@sec-modelo], [@tab-elementos])
 
-#figure(
-  table(
-    columns: (auto, 2fr, 1.6fr, 1.2fr),
-    inset: 5pt,
-    align: left + horizon,
-    table.header([*Exp.*], [*Qué se varía*], [*Qué se mide*], [*Responde a*]),
-    [E0. Validación], [Reproducir los edificios 4 a 8 del estudio con su población (Tabla 13) y su altura (Tabla 4), sin salida de emergencia (todos a la principal) y con retardo ajustado a los simulacros], [$T_95$ simulado frente a medido (Tabla 19)], [¿Se parece el modelo a los datos reales? (el estudio llegó a $plus.minus 17 %$)],
-    [E1. Base], [Nada (escenario base)], [$T_95$, % por puerta, esperas y colas], [Pregunta principal],
-    [E2. Elección de puerta], [Forzar $p_"princ" in {0; "0,3"; "0,5"; "0,7"; "0,9"; 1}$ frente a la función logística], [$T_95$], [Pregunta 1 (según Sagun se espera algo más de un 20 % al pasar a todos por la principal; aquí debe salir de la distancia y la cola, no de una penalización)],
-    [E3. Reacción], [Sin acciones previas ($K = 0$ para todos) frente a probabilidades del modelo], [$T_95$], [Pregunta 2],
-    [E4. Tamaño], [$N_f in {5, 10, 20, 40}$ y $N_p in {20, 40, 80}$], [$T_95$], [Pregunta 3],
-    [E5. Ancho de puerta], [$W in {"0,8"; "1,0"; "1,2"; "1,5"}$ m], [$T_95$, espera máxima y cola máxima], [Pregunta 4],
-  ),
-  caption: [Experimentos a simular y pregunta de la que cada uno aporta respuesta.],
-) <tab-experimentos>
+== La velocidad pasa a depender del nodo <cambio-velocidad>
+#antes[$v = v_0 (1 - "0,266" D)$ si $D > "0,54"$ pers/m², y $v = v_0$ si no, con $v_0 = "1,2"$ m/s y $D$ la densidad de la planta.]
+#antes[Hay cinco tipos de sucesos.]
+#antes[Llegada a la puerta: reloj $= R_i + d_i / v_i + t_"esc,i"$. Salida por la puerta: reloj $>=$ instante de la siguiente salida de Hawkes.]
+*Qué nos hizo cambiar.* Con nodos, la densidad se calcula por nodo y cambia con el tiempo, y un único $v_i$ fijado al terminar la reacción dejaba de ser coherente. Por eso se añade el suceso _Llegada a nodo_, que recalcula $D$ y $v$ en cada paso de la ruta, y el tiempo hasta la puerta pasa a ser la suma de los tramos. Al reescribir la fórmula vimos además que era discontinua: justo por encima de $D = "0,54"$ daba unos $"1,03"$ m/s, un salto de casi un 14 % desde $"1,2"$ m/s. Con 1,4 en el término lineal es continua#nist[ec. 1, p. 34 y ec. 25, p. 111]; queda pendiente verificar ese 1,4.
+#afecta(dd(8), [@tab-sucesos], [@sec-descripcion (paso 4)])
 
-Con E0 se valida el modelo antes de usarlo; E1 responde a la pregunta principal, y E2 a E5 son análisis de sensibilidad sobre los factores que el estudio no modela. El número de réplicas puede aumentarse si la mitad del intervalo de confianza de $T_95$ supera el 5 % de su media.
+== El retardo deja de ser fijo y ganan peso las acciones previas <cambio-retardo>
+#antes[Retardo de reacción: determinista dado $K$, $R = 108 + 58 K$ s.]
+#antes[... y cada acción suma 58 s de _delay_.]
+#antes[Como hemos dicho que omitimos la interacción por grupos nos quedamos con que cada persona al sonar una alarma tiene un: 46 % de coger sus cosas, 16 % de llamar a alguien y 6 % de apagar el ordenador.]
+*Qué nos hizo cambiar.* Un retardo determinista metía en el sistema una uniformidad que no existe en la realidad: no todos tardan siempre lo mismo. El NIST mide una desviación de unos 116 s sobre una media de unos 177 s#nist[tabla 18, p. 114], y un valor fijo solo se recomienda cuando la variabilidad es pequeña (Tema 3, diap. 38). Para dar variabilidad, la penalización determinista pasó a ser la media de una Gamma. Al revisar a Averill y a Galea aparecieron además tres acciones más (hablar con otros, ayudar a otros, buscar a alguien) con sus frecuencias#averill[diap. 25], y el coste por acción#galea[tabla V, p. 513]. Con las seis acciones el retardo medio sube de unos 147 s a unos 218 s según nuestras cuentas. El comportamiento en grupo se observa en los estudios, pero seguimos sin datos para modelarlo a nivel de individuo: solo recogemos su efecto en el retardo.
+#afecta(dd(4, 5, 6, 13, 18), [@tab-elementos])
+
+== Elección de salida y penalización del 20 % <cambio-salida>
+#antes[La probabilidad de que una entidad elija la puerta conocida (en nuestro caso lo simplificaremos a la principal) antes que la de emergencia es del 70 %.]
+#antes[La salida principal se comporta de la misma forma que la salida de emergencia pero se le añade una penalización de en el orden de un 20 % más.]
+*Qué nos hizo cambiar.* Un 70 % fijo ignora que la preferencia depende de la distancia relativa a cada salida. La primera idea fue interpolar entre los porcentajes de Sagun según esa distancia, pero daba problemas en los extremos, fuera del rango de la tabla; por eso se pasó a una logística ajustada a sus tres puntos (deducción generada por una IA, explicada en @sec-logistica). Al modelar mejor la elección vimos que la penalización del 20 % ya no hacía falta: el +20 % de Sagun sale de un reparto desequilibrado entre salidas#sagun[tabla 4, p. 457], no de un retardo de la puerta, y el artículo no separa cuánto se debe a la distancia y cuánto al atasco. Cuando mucha gente vaya por la principal sin ser su puerta más cercana, la distancia y la cola ya actuarán como penalización. Es una hipótesis que habrá que comprobar.
+#afecta(dd(10, 11))
+
+== La congestión se cuenta una sola vez: escalera y puertas <cambio-congestion>
+#antes[Modelar las escaleras como una cola de prioridad donde a mayor altura esté una persona más tarde en salir y va bajando con el tiempo.]
+#antes[Escalera: longitud $f dot ell$, velocidad Normal(0,44; 0,19).]
+#antes[No vamos a modelar un sistema de físicas, en su lugar usaremos los datos que nos da el documento para simular la distribución de agrupamiento en una puerta.]
+#antes[Cada puerta guarda la historia de sus instantes de salida $t_j$ y su intensidad es $lambda(t) = mu + sum_(t_j < t) alpha e^(-beta (t - t_j))$, con $mu = "0,14"$, $alpha = "0,38"$ y $beta = "0,57"$. El siguiente instante de salida se genera por _thinning_ de Ogata.]
+*Qué nos hizo cambiar.* Al hacer que la velocidad dependa de la densidad (cambio anterior), el agrupamiento ya queda recogido; mantener la cola en la escalera o las rachas de Hawkes en las puertas habría penalizado dos veces. En la escalera, la velocidad medida por el NIST ($"0,44" plus.minus "0,19"$ m/s, rango 0,07-1,7) ya incluye el atasco medio#nist[tabla 5, p. 63], así que no tiene cola propia y el tiempo se calcula directamente. En las puertas, revisando Hawkes vimos además que sus parámetros vienen de una tabla de tiempos de recorrido de escalera, no de salidas por puerta, y que el propio informe avisa de que su significado físico es menos claro#nist[tabla 13, p. 90; sec. 5.7, nota 27]. El flujo de la puerta pasa así de un proceso estocástico a un servidor de tiempo constante tomado de mediciones directas en puertas: mediana de 1,03 personas/s por metro de ancho#vtt[sec. 4.5, p. 28].
+#afecta(dd(9, 12, 17), [@tab-elementos], [@tab-sucesos])
+
+== Consecuencias en la entidad, el estado y las condiciones iniciales <cambio-modelo>
+#antes[Atributos: posición $(x, y)$, distancia $d_i$, velocidad en planta $v_i$, nº de acciones previas $K$. Estado: personas moviéndose en cada planta, historia de salidas de cada puerta. Condiciones iniciales: historias de salida vacías.]
+*Qué nos hizo cambiar.* No es un cambio nuevo, sino la suma de los anteriores: ya no hay posición $(x, y)$ ni un $v_i$ único, el estado cuenta personas por nodo, desaparece la historia de salidas y las acciones previas pasan de tres a seis. Se añaden además las filas de habitación/pasillo y conexión a la tabla de elementos.
+#afecta([@sec-modelo], [@tab-elementos], [@tab-variables], [@sec-condiciones])
+
+== Pregunta principal y experimentos <cambio-experimentos>
+#antes[¿Cuánto cambia el tiempo si todos usan la salida principal (frente al reparto 70/30)?]
+#antes[¿Importa que las salidas por la puerta sean en rachas, o bastaría un flujo constante con la misma media? (E5: Hawkes frente a Poisson con la misma intensidad media.)]
+#antes[E2: $p_"princ" in {0; "0,3"; "0,5"; "0,7"; "0,9"; 1}$.]
+*Qué nos hizo cambiar.* Dos cosas. Primero, $p_"princ"$ ya no es un parámetro sino una función de $R$, y sin Hawkes no tiene sentido comparar rachas con Poisson, así que esas preguntas dejan de tener sentido tal como estaban. Segundo, al repasar el conjunto nos dimos cuenta de que el modelo es un ensamblaje de fuentes distintas que dábamos por coherentes entre sí sin haberlo comprobado. La pregunta principal pasa a ser si el simulador reproduce de forma realista el tiempo de salida de un edificio dada su estructura, y las pruebas concretas quedan por definir.
+#afecta([@sec-pregunta], [@sec-experimentos])
+
+== Papel de las fuentes <cambio-fuentes>
+#antes[Con simulaciones en EXODUS, que todos usen la puerta principal alarga la evacuación en torno a un 20 %. (Además, el estudio de Kuligowski 2010 respaldaba el 70 % de puerta principal.)]
+*Qué nos hizo cambiar.* Al cambiar los parámetros, cada fuente pasó a tener otro papel. Se añaden a la lista Galea (ya citado en el texto, pero ausente de ella) y VTT 2562, que aporta el flujo de las puertas. El +20 % de Sagun ya no se interpreta como retardo de la puerta, y Kuligowski 2010 queda como contexto porque su 70 % y su espera de 10,4 min ya no intervienen. Averill y Sagun se mantienen, con otro papel: porcentajes de acciones previas y elección de salida.
+#afecta([@sec-intro])
 
 
-= Parte II: Implementación
+= Parte IV: Implementación
 == Diseño
 === Clases <sec-clases>
 #let src = (
@@ -399,87 +558,8 @@ Para las
 == Ejecuciones realizadas
 == Resultados
 == Comparación con el estudio
-== Limitaciones
-- La dispersión del retardo (Gamma con $k = "2,3"$) es una cota alta: el tiempo del NIST incluye la caminata y viene de simulacros. El ajuste es por momentos, sin contraste de bondad.
-- Las medias de Galea salen de muestras pequeñas (11, 6 y 2 personas) y no son lineales con el número de acciones.
-- La fórmula logística de elección de salida es una deducción generada por IA a partir de tres puntos, y se apoya en oficinas de una o dos plantas.
-- La constante 1,4 m/s de la velocidad en planta está pendiente de verificar en el SFPE Handbook.
-- No se modelan las rachas de salida por la puerta (Hawkes), ni choques ni adelantamientos.
 
-= Parte III: Cambios respecto al modelado inicial
-Esta parte recoge qué ha cambiado respecto al modelado inicial. En cada apartado, la cita muestra lo que decía antes y debajo se justifica el cambio. La línea «Afecta a» enlaza con el lugar de la Parte I donde ya está aplicado.
-
-== Datos del edificio <cambio-edificio>
-#antes[Entrada: $N_f$, $N_p$, dimensiones de la planta $L times A$, posiciones de las dos salidas, $ell$, $p_"princ"$, factor de penalización $f_"princ" = "1,2"$, $v_0$, $mu$, $alpha$ y $beta$.]
-El edificio pasa a describirse con la altura $h$ (de ella sale la longitud de escalera $ell$), el ancho de puerta $W$ y el grafo de cada planta, en lugar de un rectángulo. El valor por defecto $W = "0,8"$ m es hipótesis nuestra, pero está dentro de lo medido: en el estudio finlandés las puertas de 0,7 a 2,0 m dieron flujos parecidos @rinne2010vtt[sec. 4.5, p. 25]. Los parámetros de penalización y de Hawkes salen de la lista porque dejan de usarse.
-#afecta([@tab-variables])
-
-== Estructura del edificio y reparto de personas <cambio-grafo>
-#antes[El tamaño de las plantas y el número de habitaciones vendrá dado por el usuario final, pero las rutas que siguen las personas en el modelo serán en línea recta, por lo que el tiempo vendrá dado por esa línea hacia la salida.]
-#antes[Posición en la planta: uniforme en el rectángulo de la planta.]
-Un rectángulo con rutas en línea recta no permite hablar de habitaciones, pasillos ni puertas. El grafo (nodos con área, conexiones con longitud) es lo mínimo que permite calcular un camino y la densidad por zona. Es una hipótesis de diseño: no hemos encontrado planos públicos con resultados de evacuación, y el propio NIST valida su simulación sin geometría interior @kuligowski2015stairs[p. 118, pie de la figura 31]. El reparto uniforme entre habitaciones es una uniforme discreta (Tema 3, diap. 20).
-#afecta([@sec-suposiciones, apartado (e)], [@tab-dist], [@tab-elementos])
-
-== Retardo antes de moverse <cambio-retardo>
-#antes[Retardo de reacción: determinista dado $K$, $R = 108 + 58 K$ s.]
-#antes[... y cada acción suma 58 s de _delay_.]
-Se mantienen los tres Bernoulli de Averill y la media $108 + 58 K$ s de Galea, pero el retardo pasa de determinista a una Gamma. La Gamma modela el tiempo necesario para completar una tarea (Tema 3, diap. 17), y un valor fijo solo se recomienda cuando la variabilidad es pequeña (Tema 3, diap. 38); aquí el NIST mide una desviación de unos 116 s sobre una media de unos 177 s. La forma $k = "2,31"$ es un ajuste por momentos de los Weibull de @kuligowski2015stairs[tabla 18, p. 114]; descartamos usar esa Weibull directamente. Es una cota alta, porque ese tiempo incluye la caminata y viene de simulacros, y no hay contraste de bondad de ajuste porque no tenemos los datos individuales.
-#afecta([@sec-suposiciones, apartado (e)], [@tab-dist])
-
-== Camino por la planta <cambio-camino>
-#antes[Camina en línea recta hasta la entrada de la escalera de la salida elegida. Su velocidad baja si hay mucha densidad de gente en la planta.]
-Con un grafo, el camino más corto (Dijkstra) es la elección más simple. Se apoya en que, en las oficinas de Sagun et al., la multitud ante la puerta, las señales y los obstáculos no resultaron significativos @sagun2013salidas[sec. 4.2, pp. 454-455]. Es la opción por defecto y se probarán otras más adelante. Límite: son oficinas abiertas de una o dos plantas con ocupantes que conocían el edificio.
-#afecta([@sec-suposiciones, apartado (e)], [@sec-sucesos, paso 4 de la descripción])
-
-== Velocidad por planta <cambio-velocidad>
-#antes[$v = v_0 (1 - "0,266" D)$ si $D > "0,54"$ pers/m², y $v = v_0$ si no, con $v_0 = "1,2"$ m/s y $D$ la densidad de la planta.]
-Dos correcciones. La densidad se calcula por nodo, porque ahora hay nodos. Y la curva era discontinua: justo por encima de $D = "0,54"$ la fórmula daba unos $"1,03"$ m/s, un salto de casi un 14 % desde $"1,2"$ m/s. Con 1,4 en el término lineal la curva es continua en $D = "0,54"$ @kuligowski2015stairs[ec. 1, p. 34 y ec. 25, p. 111]. El 1,4 m/s (velocidad libre en pasillos del SFPE Handbook) *está pendiente de verificar*, porque en el texto extraído del PDF la constante sale ilegible.
-#afecta([@sec-suposiciones, apartado (e)], [@tab-dist])
-
-== Elección de salida <cambio-salida>
-#antes[La probabilidad de que una entidad elija la puerta conocida (en nuestro caso lo simplificaremos a la principal) antes que la de emergencia es del 70 %.]
-Un 70 % fijo ignora que la preferencia depende de la distancia relativa a cada salida. La tabla 1 de Sagun da el 39, 74 y 95 % de elección de la principal para $R = 1/2$, $1$ y $2$ @sagun2013salidas[tabla 1, p. 455]. La logística se ajustó por mínimos cuadrados a los log-odds de esos tres puntos y reproduce 37, 77 y 95 %. *Esta deducción la ha generado una IA*, para tener valores fuera de ese rango. Alternativa: interpolar linealmente la tabla. Límite: oficinas de una o dos plantas.
-#afecta([@sec-suposiciones, apartado (e)], [@tab-dist])
-
-== Escalera <cambio-escalera>
-#antes[Modelar las escaleras como una cola de prioridad donde a mayor altura esté una persona más tarde en salir y va bajando con el tiempo.]
-#antes[Escalera: longitud $f dot ell$, velocidad Normal(0,44; 0,19).]
-La escalera no tiene cola propia: la velocidad medida por el NIST (tabla 5, $"0,44" plus.minus "0,19"$ m/s, rango 0,07-1,7) ya incluye el atasco medio dentro de la escalera, y no se modelan adelantamientos ni choques @kuligowski2015stairs[p. 63]. Por eso se trunca en el rango observado y el tiempo se calcula directamente como plantas a bajar por $ell$ entre la velocidad. La longitud $ell$ se deriva de la altura $h$; la regla de conversión (depende de la inclinación) está por fijar.
-#afecta([@sec-suposiciones, apartado (d)], [@tab-elementos], [@sec-clases])
-
-== Puertas: de Hawkes a servidor de tiempo constante <cambio-puertas>
-#antes[Cada puerta guarda la historia de sus instantes de salida $t_j$ y su intensidad es $lambda(t) = mu + sum_(t_j < t) alpha e^(-beta (t - t_j))$, con $mu = "0,14"$, $alpha = "0,38"$ y $beta = "0,57"$. El siguiente instante de salida se genera por _thinning_ de Ogata.]
-El flujo de la puerta pasa de un proceso estocástico a un tiempo de paso constante $s = 1 / ("1,03" dot W)$, tomado de mediciones directas en puertas: mediana de 1,03 personas/s por metro de ancho @rinne2010vtt[sec. 4.5, p. 28]. Con $W = "0,8"$ m resulta $s approx "1,21"$ s. Hawkes sale del modelo base por tres motivos. Los parámetros vienen de la tabla 13 del NIST, que recoge tiempos de recorrido de escalera y no salidas por una puerta @kuligowski2015stairs[tabla 13, p. 90]. El flujo medio de 0,42 personas/s es un flujo observado, no la capacidad de una puerta. Y el proceso no figura en el Tema 3.
-#afecta([@sec-sucesos, apartado «Puertas»], [@tab-sucesos], [@tab-elementos], [@tab-dist])
-
-== Penalización del 20 % en la puerta principal <cambio-penal>
-#antes[La salida principal se comporta de la misma forma que la salida de emergencia pero se le añade una penalización de en el orden de un 20 % más.]
-Con todos por la principal el tiempo sube un 20-21 % sobre el reparto equilibrado @sagun2013salidas[tabla 4, p. 457]. Eso es un efecto del reparto desequilibrado entre salidas, no un retardo por puerta, y el artículo no separa cuánto se debe a la distancia y cuánto al atasco. Nuestra hipótesis es que el efecto sale de la distancia recorrida y de la cola de la puerta, y el experimento E2 lo contrasta.
-#afecta([@sec-suposiciones, apartado (e)], [@tab-experimentos])
-
-== Tabla de sucesos <cambio-sucesos>
-#antes[Hay cinco tipos de sucesos.]
-#antes[Llegada a la puerta: reloj $= R_i + d_i / v_i + t_"esc,i"$. Salida por la puerta: reloj $>=$ instante de la siguiente salida de Hawkes.]
-La velocidad pasa a depender de la densidad del nodo, que cambia con el tiempo. Un único $v_i$ calculado al terminar la reacción dejaría de ser coherente, así que se añade el suceso _Llegada a nodo_, que recalcula $D$ y $v$ en cada paso de la ruta. El tiempo hasta la puerta ya no es una fórmula cerrada sino la suma de los tramos. La condición de _Salida por la puerta_ conserva su estructura, pero ahora la puerta queda libre al cabo de un tiempo constante $s$.
-#afecta([@tab-sucesos])
-
-== Entidad, estado y condiciones iniciales <cambio-modelo>
-#antes[Atributos: posición $(x, y)$, distancia $d_i$, velocidad en planta $v_i$. Estado: personas moviéndose en cada planta, historia de salidas de cada puerta. Condiciones iniciales: historias de salida vacías.]
-Son consecuencias de los cambios anteriores: ya no hay posición $(x, y)$ ni un $v_i$ único, el estado cuenta personas por nodo y desaparece la historia de salidas de cada puerta. Se añaden además las filas de habitación/pasillo y conexión a la tabla de elementos.
-#afecta([@sec-modelo], [@tab-elementos], [@tab-variables], [@sec-condiciones])
-
-== Preguntas y experimentos <cambio-experimentos>
-#antes[¿Cuánto cambia el tiempo si todos usan la salida principal (frente al reparto 70/30)?]
-#antes[¿Importa que las salidas por la puerta sean en rachas, o bastaría un flujo constante con la misma media? (E5: Hawkes frente a Poisson con la misma intensidad media.)]
-#antes[E2: $p_"princ" in {0; "0,3"; "0,5"; "0,7"; "0,9"; 1}$.]
-$p_"princ"$ ya no es un parámetro sino una función de $R$, así que E2 pasa a forzar valores fijos y compararlos con la logística. Sin Hawkes no tiene sentido comparar rachas con Poisson, así que la pregunta 4 y E5 pasan a medir el efecto del ancho de puerta $W$, el parámetro nuevo. E0, E1, E3 y E4 no cambian de fondo.
-#afecta([@sec-experimentos], [@tab-experimentos])
-
-== Fuentes y referencias <cambio-fuentes>
-#antes[Con simulaciones en EXODUS, que todos usen la puerta principal alarga la evacuación en torno a un 20 %. (Además, el estudio de Kuligowski 2010 respaldaba el 70 % de puerta principal.)]
-Galea (ya citado en el texto, pero ausente de la lista de estudios) y VTT 2562, que aporta el flujo de las puertas, se añaden a la lista. El +20 % de Sagun ya no se interpreta como retardo de la puerta, y Kuligowski 2010 queda como contexto porque su 70 % y su espera de 10,4 min ya no intervienen. Averill y Sagun se mantienen, con otro papel: porcentajes de acciones previas y elección de salida.
-#afecta([@sec-intro])
 
 = Conclusiones y trabajo futuro
 
-#bibliography("bibliografia.yml", title: "Referencias" )
+#bibliography("bibliografia.yml", title: "Referencias", style: "chicago-notes")
