@@ -1,0 +1,217 @@
+# Edificio de ejemplo: oficina de 5 plantas iguales (planta tipo de 32 x 14 m).
+#
+# Unidades: metros y segundos. La planta 0 es la baja; las escaleras principal y
+# de emergencia llevan desde cada planta a su puerta a la calle (planta baja).
+#
+# [[sala]]      nodo del grafo: rectángulo x, y, ancho, fondo (área A = ancho · fondo).
+#               tipo: habitacion | pasillo | escalera_principal | escalera_emergencia
+# [[conexion]]  puerta: 0 m, canal de la sala con s = 1 / (flujo_puerta · W);
+#                       W = ancho (opcional, por defecto ancho_resto).
+#               paso:   tramo sin capacidad de longitud `largo` (m).
+
+[edificio]
+plantas = 5               # N_f
+personas_por_planta = 30  # N_p
+altura = 14.0             # h: del suelo de la planta baja al de la más alta
+semilla = 2026            # réplica i usa semilla + i
+replicas = 10
+
+# Todos los parámetros son opcionales; estos son los valores del documento.
+[parametros]
+retardo_media = 101.0        # D5
+retardo_k = 2.3              # D5
+logistica_a = 1.18           # D10
+logistica_b = 2.45           # D10
+velocidad_libre = 1.2        # D8
+velocidad_densidad = 1.4     # D8
+coeficiente_densidad = 0.266 # D8
+umbral_densidad = 0.54       # D8
+velocidad_minima = 0.1       # tope inferior de la recta de D8
+escalera_media = 0.44        # D9
+escalera_desviacion = 0.19   # D9
+escalera_min = 0.07          # D9
+escalera_max = 1.7           # D9
+flujo_puerta = 1.03          # D12
+ancho_principal = 0.8        # D1
+ancho_emergencia = 0.8       # D1
+ancho_resto = 0.8            # D1
+
+# --- Escaleras (rellanos) ---
+[[sala]]
+nombre = "Escalera principal"
+tipo = "escalera_principal"
+x = 0.0
+y = 5.0
+ancho = 4.0
+fondo = 4.0
+
+[[sala]]
+nombre = "Escalera de emergencia"
+tipo = "escalera_emergencia"
+x = 28.0
+y = 5.0
+ancho = 4.0
+fondo = 4.0
+
+# --- Pasillo, en cuatro tramos ---
+[[sala]]
+nombre = "Pasillo 0"
+tipo = "pasillo"
+x = 4.0
+y = 6.0
+ancho = 4.0
+fondo = 2.0
+
+[[sala]]
+nombre = "Pasillo 1"
+tipo = "pasillo"
+x = 8.0
+y = 6.0
+ancho = 8.0
+fondo = 2.0
+
+[[sala]]
+nombre = "Pasillo 2"
+tipo = "pasillo"
+x = 16.0
+y = 6.0
+ancho = 8.0
+fondo = 2.0
+
+[[sala]]
+nombre = "Pasillo 3"
+tipo = "pasillo"
+x = 24.0
+y = 6.0
+ancho = 4.0
+fondo = 2.0
+
+# --- Despachos del lado norte ---
+[[sala]]
+nombre = "Despacho 1"
+tipo = "habitacion"
+x = 4.0
+y = 0.0
+ancho = 6.0
+fondo = 6.0
+
+[[sala]]
+nombre = "Despacho 2"
+tipo = "habitacion"
+x = 10.0
+y = 0.0
+ancho = 6.0
+fondo = 6.0
+
+[[sala]]
+nombre = "Despacho 3"
+tipo = "habitacion"
+x = 16.0
+y = 0.0
+ancho = 6.0
+fondo = 6.0
+
+[[sala]]
+nombre = "Despacho 4"
+tipo = "habitacion"
+x = 22.0
+y = 0.0
+ancho = 6.0
+fondo = 6.0
+
+# --- Lado sur ---
+[[sala]]
+nombre = "Despacho 5"
+tipo = "habitacion"
+x = 4.0
+y = 8.0
+ancho = 8.0
+fondo = 6.0
+
+[[sala]]
+nombre = "Sala de reuniones"
+tipo = "habitacion"
+x = 12.0
+y = 8.0
+ancho = 8.0
+fondo = 6.0
+
+[[sala]]
+nombre = "Despacho 6"
+tipo = "habitacion"
+x = 20.0
+y = 8.0
+ancho = 8.0
+fondo = 6.0
+
+# --- Conexiones ---
+[[conexion]]
+desde = "Pasillo 0"
+hasta = "Escalera principal"
+tipo = "puerta"
+ancho = 1.0
+
+[[conexion]]
+desde = "Pasillo 3"
+hasta = "Escalera de emergencia"
+tipo = "puerta"
+ancho = 1.0
+
+[[conexion]]
+desde = "Pasillo 0"
+hasta = "Pasillo 1"
+tipo = "paso"
+largo = 6.0
+
+[[conexion]]
+desde = "Pasillo 1"
+hasta = "Pasillo 2"
+tipo = "paso"
+largo = 8.0
+
+[[conexion]]
+desde = "Pasillo 2"
+hasta = "Pasillo 3"
+tipo = "paso"
+largo = 6.0
+
+[[conexion]]
+desde = "Despacho 1"
+hasta = "Pasillo 0"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Despacho 2"
+hasta = "Pasillo 1"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Despacho 3"
+hasta = "Pasillo 2"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Despacho 4"
+hasta = "Pasillo 3"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Despacho 5"
+hasta = "Pasillo 1"
+tipo = "puerta"
+
+# La sala de reuniones tiene dos puertas: dos canales de servicio.
+[[conexion]]
+desde = "Sala de reuniones"
+hasta = "Pasillo 1"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Sala de reuniones"
+hasta = "Pasillo 2"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Despacho 6"
+hasta = "Pasillo 3"
+tipo = "puerta"

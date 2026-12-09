@@ -1,40 +1,37 @@
-//! # Reproducción, dibujo del grafo y resultados
+//! # Reproducción, dibujo de las plantas y resultados
 //!
 //! `run` contiene el bucle de Macroquad. Lee el teclado y el ratón, dibuja el
-//! fotograma seleccionado y permite alternar entre el grafo y el resumen. Trabaja
-//! sobre el historial ya calculado. `Playback::new` establece los límites de la
-//! reproducción. `seek` mueve el cursor y pausa, `toggle` cambia entre reproducción
-//! y pausa, y `advance` transforma el tiempo real transcurrido en avances del
-//! historial según la velocidad seleccionada.
+//! fotograma seleccionado y permite alternar entre las plantas y el resumen.
+//! Trabaja sobre el historial ya calculado de la réplica 0. `Playback::new`
+//! establece los límites de la reproducción. `seek` mueve el cursor y pausa,
+//! `toggle` cambia entre reproducción y pausa, y `advance` transforma el tiempo
+//! real transcurrido en avances del historial según la velocidad elegida.
 //!
-//! `room_layout` recorre el grafo en anchura desde las salidas y organiza las
-//! salas en columnas según el número de cruces. Así las salidas quedan a la derecha.
-//! `door_layout` sitúa las puertas interiores entre sus salas, separa las
-//! conexiones paralelas y reserva el extremo derecho para las salidas.
-//! `draw_graph` usa esas posiciones para trazar las conexiones y resalta las
-//! puertas ocupadas. `draw_person` representa a un ocupante e identifica a la
-//! persona bajo el puntero. `draw_people_grid` ajusta el tamaño y la separación
-//! de los símbolos al espacio de la sala. `draw_outside` reúne a los evacuados
-//! del fotograma actual.
+//! `floor_layout` reparte el área en un panel por planta (la más alta arriba) y
+//! escala en cada uno las salas de la planta tipo con sus `x`, `y`, `ancho` y
+//! `fondo`. `draw_floors` dibuja las salas con las personas que cuentan en cada
+//! nodo, los pasos como líneas, las puertas como círculos (rellenos mientras
+//! alguien las cruza, con el tamaño de su cola) y las puertas a la calle junto
+//! a las escaleras de la planta baja. Quien recorre un paso se dibuja
+//! interpolado entre los dos nodos, y quien baja una escalera, en el rellano de
+//! la planta por la que va.
 //!
-//! `draw_header` indica el instante, el estado de la reproducción y los
-//! recuentos. `draw_controls` gestiona los botones de navegación y velocidad,
-//! y `draw_timeline` permite buscar instantes arrastrando el cursor.
-//! `draw_results` presenta las métricas finales, el desglose por puerta y el
-//! estado de la exportación. `button` comparte el dibujo y la detección de
-//! clics. `centered_text` y `right_text` calculan la posición horizontal a partir
-//! del ancho del texto para mantener consistentes las alineaciones.
+//! `draw_header` indica el instante, el estado de la reproducción, los
+//! recuentos y si ya se ha alcanzado $T_95$. `draw_controls` gestiona los
+//! botones, y `draw_timeline` permite buscar instantes arrastrando el cursor y
+//! marca $T_95$. `draw_results` presenta las métricas de la réplica, las de
+//! cada puerta a la calle y escalera, y el estado de la exportación.
 //!
-//! Las pruebas verifican la colocación de las puertas del ejemplo y que los
-//! controles respetan los límites del historial al recorrerlo o reiniciarlo.
+//! Las pruebas comprueban que las salas quedan dentro de su panel y que los
+//! controles respetan los límites del historial.
 
-use crate::model::entitys::Location;
-use crate::model::resources::RoomKind;
+use crate::model::config::{ConnectionKind, FloorPlan, NodeKind};
+use crate::model::entitys::{ExitKind, Location};
+use crate::model::resources::DoorKind;
 use crate::model::system::Building;
 use crate::result::SimulationResult;
 use crate::simulation::{PersonState, Simulation, SimulationFrame};
 use macroquad::prelude::*;
-use std::collections::{HashMap, VecDeque};
 
 const OUTLINE: Color = Color::new(0.36, 0.38, 0.40, 1.0);
 const MUTED: Color = Color::new(0.60, 0.62, 0.64, 1.0);
@@ -103,13 +100,11 @@ pub async fn run(simulation: &Simulation, result: &SimulationResult, csv_status:
     let mut playback = Playback::new(frames.len());
     let mut dragging_timeline = false;
     let mut show_results = false;
-    let mut exit_offset = 0;
 
     loop {
         if show_results {
             clear_background(BLACK);
-            if draw_results(result, csv_status, &mut exit_offset) || is_key_pressed(KeyCode::Escape)
-            {
+            if draw_results(result, csv_status) || is_key_pressed(KeyCode::Escape) {
                 show_results = false;
             }
             next_frame().await;
@@ -145,52 +140,70 @@ pub async fn run(simulation: &Simulation, result: &SimulationResult, csv_status:
             dragging_timeline = false;
             show_results = true;
         }
-        draw_timeline(&mut playback, &mut dragging_timeline);
+        draw_timeline(&mut playback, &mut dragging_timeline, result.t95);
 
         let frame = &frames[playback.frame];
-        draw_header(frame, frames.last().unwrap().time, &playback);
-        let graph_area = Rect::new(48.0, 155.0, screen_width() - 96.0, screen_height() - 420.0);
-        draw_graph(simulation, frame, graph_area);
+        draw_header(frame, frames.last().unwrap().time, &playback, result.t95);
+        let area = Rect::new(48.0, 155.0, screen_width() - 96.0, screen_height() - 420.0);
+        draw_floors(simulation.building(), frame, area);
         draw_outside(frame);
 
         next_frame().await;
     }
 }
 
-fn draw_results(result: &SimulationResult, csv_status: &str, offset: &mut usize) -> bool {
+fn draw_results(result: &SimulationResult, csv_status: &str) -> bool {
     draw_text("RESULTADOS DE EVACUACIÓN", 48.0, 58.0, 32.0, WHITE);
+    let show = |value: Option<f64>| value.map_or_else(|| "-".to_owned(), |v| format!("{v:.2}"));
     let lines = [
+        format!("Semilla: {}", result.seed),
         format!("Evacuados: {} / {}", result.evacuated, result.population),
-        format!("T95: {:.2} s", result.t95),
+        format!("T95 (sale el 95 %): {:.2} s", result.t95),
         format!("T100: {:.2} s", result.t100),
-        format!(
-            "Tiempo medio de evacuación: {:.2} s",
-            result.mean_evacuation
-        ),
+        format!("Tiempo medio de evacuación: {:.2} s", result.mean_evacuation),
         format!("Retardo medio de reacción: {:.2} s", result.mean_reaction),
+        format!("Espera media en colas: {:.2} s", result.mean_wait),
     ];
     for (row, line) in lines.iter().enumerate() {
-        draw_text(line, 48.0, 110.0 + row as f32 * 32.0, 23.0, WHITE);
+        let color = if row == 2 { ACCENT } else { WHITE };
+        draw_text(line, 48.0, 110.0 + row as f32 * 30.0, 23.0, color);
     }
 
-    draw_text("Evacuados por puerta", 48.0, 298.0, 23.0, ACCENT);
-    let rows = ((screen_height() - 426.0) / 28.0).max(1.0) as usize;
-    let max_offset = result.exits.len().saturating_sub(rows);
-    let (_, scroll) = mouse_wheel();
-    *offset = offset
-        .saturating_add_signed(-scroll.signum() as isize)
-        .min(max_offset);
-    for (row, exit) in result.exits.iter().skip(*offset).take(rows).enumerate() {
+    let mut y = 110.0 + lines.len() as f32 * 30.0 + 20.0;
+    draw_text("Puertas a la calle", 48.0, y, 23.0, ACCENT);
+    for exit in &result.exits {
+        y += 28.0;
         draw_text(
-            &format!(
-                "Puerta {} · {} · {}",
-                exit.door,
-                exit.kind.label(),
-                exit.evacuated
+            format!(
+                "{} · {} personas ({:.1} %) · espera media {} s, máx. {:.2} s · cola máx. {} · flujo {} pers/s",
+                exit.exit.label(),
+                exit.evacuated,
+                exit.percent,
+                show(exit.mean_wait),
+                exit.max_wait,
+                exit.max_queue,
+                show(exit.mean_flow)
             ),
             48.0,
-            328.0 + row as f32 * 28.0,
-            21.0,
+            y,
+            20.0,
+            WHITE,
+        );
+    }
+    y += 44.0;
+    draw_text("Escaleras", 48.0, y, 23.0, ACCENT);
+    for stair in &result.stairs {
+        y += 28.0;
+        draw_text(
+            format!(
+                "{} · {} personas bajan · una cada {} s",
+                stair.exit.label(),
+                stair.users,
+                show(stair.mean_interval)
+            ),
+            48.0,
+            y,
+            20.0,
             WHITE,
         );
     }
@@ -202,10 +215,10 @@ fn draw_results(result: &SimulationResult, csv_status: &str, offset: &mut usize)
     )
 }
 
-fn draw_header(frame: &SimulationFrame, total_time: u64, playback: &Playback) {
+fn draw_header(frame: &SimulationFrame, total_time: u64, playback: &Playback, t95: f64) {
     draw_text("EVACUACIÓN", 48.0, 51.0, 32.0, WHITE);
     draw_text(
-        "Rectángulos: salas · círculos: puertas · amarillo: personas y salidas",
+        "Rectángulos: salas · líneas: pasos · círculos: puertas (número: cola) · amarillo: personas",
         48.0,
         80.0,
         18.0,
@@ -219,8 +232,13 @@ fn draw_header(frame: &SimulationFrame, total_time: u64, playback: &Playback) {
         "EN PAUSA"
     };
     right_text(state, screen_width() - 48.0, 51.0, 18.0, ACCENT);
+    let t95_state = if frame.time as f64 >= t95 {
+        format!("T95 = {t95:.2} s alcanzado")
+    } else {
+        format!("T95 = {t95:.2} s")
+    };
     draw_text(
-        &format!("Instante {} / {} s", frame.time, total_time),
+        format!("Instante {} / {} s     {t95_state}", frame.time, total_time),
         48.0,
         125.0,
         24.0,
@@ -245,127 +263,182 @@ fn draw_header(frame: &SimulationFrame, total_time: u64, playback: &Playback) {
     );
 }
 
-/// Coloca las salas por número de cruces hasta la salida más cercana.
-fn room_layout(building: &Building, area: Rect) -> Vec<Rect> {
-    let count = building.rooms().len();
-    let mut neighbors = vec![Vec::new(); count];
-    let mut levels = vec![None; count];
-    let mut pending = VecDeque::new();
+/// Panel de cada planta y rectángulo de cada sala dentro de él, por planta.
+fn floor_layout(plan: &FloorPlan, area: Rect) -> Vec<(Rect, Vec<Rect>)> {
+    let min_x = plan.nodes.iter().map(|n| n.x).fold(f64::INFINITY, f64::min);
+    let min_y = plan.nodes.iter().map(|n| n.y).fold(f64::INFINITY, f64::min);
+    let max_x = plan.nodes.iter().map(|n| n.x + n.width).fold(f64::NEG_INFINITY, f64::max);
+    let max_y = plan.nodes.iter().map(|n| n.y + n.depth).fold(f64::NEG_INFINITY, f64::max);
+    let (plan_w, plan_h) = ((max_x - min_x) as f32, (max_y - min_y) as f32);
+    let floors = plan.floors.max(1);
+    const PAD: f32 = 10.0;
+    const TITLE: f32 = 22.0;
 
-    for door in building.doors() {
-        if let Some(other) = door.other_room {
-            neighbors[door.room].push(other);
-            neighbors[other].push(door.room);
-        } else if levels[door.room].is_none() {
-            levels[door.room] = Some(0);
-            pending.push_back(door.room);
-        }
+    // Número de columnas que da la mayor escala.
+    let (columns, scale) = (1..=floors)
+        .map(|columns| {
+            let rows = floors.div_ceil(columns);
+            let w = area.w / columns as f32 - 2.0 * PAD;
+            let h = area.h / rows as f32 - 2.0 * PAD - TITLE;
+            (columns, (w / plan_w).min(h / plan_h).max(0.0))
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap();
+    let rows = floors.div_ceil(columns);
+    let (cell_w, cell_h) = (area.w / columns as f32, area.h / rows as f32);
+
+    (0..floors)
+        .map(|floor| {
+            let slot = floors - 1 - floor;
+            let panel = Rect::new(
+                area.x + (slot % columns) as f32 * cell_w,
+                area.y + (slot / columns) as f32 * cell_h,
+                cell_w,
+                cell_h,
+            );
+            let origin = vec2(
+                panel.x + (panel.w - plan_w * scale) / 2.0,
+                panel.y + TITLE + PAD + (panel.h - TITLE - 2.0 * PAD - plan_h * scale) / 2.0,
+            );
+            let rooms = plan
+                .nodes
+                .iter()
+                .map(|node| {
+                    Rect::new(
+                        origin.x + (node.x - min_x) as f32 * scale,
+                        origin.y + (node.y - min_y) as f32 * scale,
+                        node.width as f32 * scale,
+                        node.depth as f32 * scale,
+                    )
+                })
+                .collect();
+            (panel, rooms)
+        })
+        .collect()
+}
+
+/// Punto de una puerta: el centro de la zona en que se tocan las dos salas.
+fn door_point(a: Rect, b: Rect) -> Vec2 {
+    let to_b = a.center().clamp(b.point(), b.point() + b.size());
+    let to_a = b.center().clamp(a.point(), a.point() + a.size());
+    (to_a + to_b) / 2.0
+}
+
+/// Fracción recorrida entre `start` y `end` en el instante `time`.
+fn progress(time: f64, start: f64, end: f64) -> f32 {
+    if end > start {
+        ((time - start) / (end - start)).clamp(0.0, 1.0) as f32
+    } else {
+        1.0
     }
+}
 
-    let mut columns = vec![Vec::new()];
-    while let Some(room) = pending.pop_front() {
-        let level = levels[room].unwrap();
-        if level == columns.len() {
-            columns.push(Vec::new());
-        }
-        columns[level].push(room);
-        for &neighbor in &neighbors[room] {
-            if levels[neighbor].is_none() {
-                levels[neighbor] = Some(level + 1);
-                pending.push_back(neighbor);
+fn draw_floors(building: &Building, frame: &SimulationFrame, area: Rect) {
+    let plan = building.plan();
+    let layout = floor_layout(plan, area);
+    let n = plan.nodes.len();
+    let time = frame.time as f64;
+    let room_rect = |node: usize| {
+        let (floor, local) = building.split_node(node);
+        layout[floor].1[local]
+    };
+    let stair_of = |exit| match exit {
+        ExitKind::Main => plan.main_stair,
+        ExitKind::Emergency => plan.emergency_stair,
+    };
+
+    // Reparto del fotograma: personas por nodo, en cola y cruzando cada puerta.
+    let mut in_node: Vec<Vec<&PersonState>> = vec![Vec::new(); plan.floors * n];
+    let mut queued = vec![0; building.doors().len()];
+    let mut crossing = vec![false; building.doors().len()];
+    let mut walking = Vec::new();
+    for person in &frame.people {
+        match person.location {
+            Location::Reacting { node } => in_node[node].push(person),
+            Location::DoorQueue { door, node } => {
+                queued[door] += 1;
+                if let Some(node) = node {
+                    in_node[node].push(person);
+                }
             }
+            Location::Crossing { door, node, .. } => {
+                crossing[door] = true;
+                if let Some(node) = node {
+                    in_node[node].push(person);
+                }
+            }
+            Location::Walking { from, to, start, end, .. } => {
+                let (a, b) = (room_rect(from).center(), room_rect(to).center());
+                walking.push((a.lerp(b, progress(time, start, end)), person.id));
+            }
+            Location::Stairs { exit, floor, start, end } => {
+                let current = (floor as f32 * (1.0 - progress(time, start, end))).round();
+                if let Some(stair) = stair_of(exit) {
+                    in_node[current as usize * n + stair].push(person);
+                }
+            }
+            Location::Outside => {}
         }
     }
 
-    let column_width = area.w / (columns.len() as f32 + 0.65);
-    let mut rooms = vec![Rect::default(); count];
-    for (column, ids) in columns.iter().rev().enumerate() {
-        let row_height = area.h / ids.len() as f32;
-        let width = (column_width * 0.60).min(178.0);
-        let height = (row_height * 0.57).min(106.0);
-        for (row, &id) in ids.iter().enumerate() {
-            let x = area.x + (column as f32 + 0.5) * column_width;
-            let y = area.y + (row as f32 + 0.5) * row_height;
-            rooms[id] = Rect::new(x - width / 2.0, y - height / 2.0, width, height);
+    for (floor, (panel, rooms)) in layout.iter().enumerate() {
+        draw_rectangle_lines(panel.x + 4.0, panel.y + 4.0, panel.w - 8.0, panel.h - 8.0, 1.0, OUTLINE);
+        let title = if floor == 0 { "PLANTA BAJA".to_owned() } else { format!("PLANTA {floor}") };
+        draw_text(&title, panel.x + 12.0, panel.y + 22.0, 16.0, MUTED);
+        for connection in plan.connections.iter().filter(|c| c.kind == ConnectionKind::Paso) {
+            let (a, b) = (rooms[connection.a].center(), rooms[connection.b].center());
+            draw_line(a.x, a.y, b.x, b.y, 1.5, OUTLINE);
+        }
+        for (local, room) in rooms.iter().enumerate() {
+            let node = &plan.nodes[local];
+            let stair = matches!(node.kind, NodeKind::EscaleraPrincipal | NodeKind::EscaleraEmergencia);
+            draw_rectangle_lines(room.x, room.y, room.w, room.h, 2.0, if stair { MUTED } else { OUTLINE });
+            let people = &in_node[floor * n + local];
+            if room.w > 40.0 && room.h > 24.0 {
+                draw_text(format!("{}", people.len()), room.x + 4.0, room.y + 13.0, 14.0, MUTED);
+            }
+            draw_people_grid(
+                people,
+                Rect::new(room.x + 3.0, room.y + 16.0, room.w - 6.0, room.h - 19.0),
+            );
         }
     }
-    rooms
-}
 
-/// Centra las puertas interiores sobre sus enlaces y separa las puertas paralelas.
-fn door_layout(building: &Building, rooms: &[Rect], area: Rect) -> Vec<Vec2> {
-    let mut groups = HashMap::<_, Vec<usize>>::new();
-    for (id, door) in building.doors().iter().enumerate() {
-        let key = match door.other_room {
-            Some(other) => (door.room.min(other), Some(door.room.max(other))),
-            None => (door.room, None),
+    for (door_id, door) in building.doors().iter().enumerate() {
+        let center = match door.kind {
+            DoorKind::Interior { connection } => {
+                let (floor, local) = building.split_connection(connection);
+                let link = &plan.connections[local];
+                let rooms = &layout[floor].1;
+                door_point(rooms[link.a], rooms[link.b])
+            }
+            DoorKind::Street(exit) => {
+                let Some(stair) = stair_of(exit) else { continue };
+                let room = layout[0].1[stair];
+                vec2(room.center().x, room.bottom() + 10.0)
+            }
         };
-        groups.entry(key).or_default().push(id);
-    }
-
-    let mut positions = vec![Vec2::ZERO; building.doors().len()];
-    for ((room, other), ids) in groups {
-        let start = rooms[room].center();
-        let (center, perpendicular) = if let Some(other) = other {
-            let end = rooms[other].center();
-            let direction = (end - start).normalize_or_zero();
-            ((start + end) / 2.0, vec2(-direction.y, direction.x))
-        } else {
-            (vec2(area.right() - 54.0, start.y), Vec2::Y)
-        };
-        let spread = 26.0;
-        for (index, &door) in ids.iter().enumerate() {
-            let offset = index as f32 - (ids.len() - 1) as f32 / 2.0;
-            positions[door] = center + perpendicular * (offset * spread);
+        let street = matches!(door.kind, DoorKind::Street(_));
+        let radius = if street { 8.0 } else { 5.0 };
+        let fill = if crossing[door_id] { ACCENT } else { BLACK };
+        draw_circle(center.x, center.y, radius, fill);
+        draw_circle_lines(center.x, center.y, radius, 1.5, if street { ACCENT } else { MUTED });
+        if queued[door_id] > 0 {
+            draw_text(queued[door_id].to_string(), center.x + radius + 2.0, center.y - 2.0, 14.0, WHITE);
         }
-    }
-    positions
-}
-
-fn draw_graph(simulation: &Simulation, frame: &SimulationFrame, area: Rect) {
-    let building = simulation.building();
-    let rooms = room_layout(building, area);
-    let doors = door_layout(building, &rooms, area);
-
-    for (door, &center) in building.doors().iter().zip(&doors) {
-        let start = rooms[door.room].center();
-        draw_line(start.x, start.y, center.x, center.y, 1.5, OUTLINE);
-        if let Some(other) = door.other_room {
-            let end = rooms[other].center();
-            draw_line(center.x, center.y, end.x, end.y, 1.5, OUTLINE);
+        if street {
+            centered_text(&format!("Calle · {}", door.kind.label()), center.x, center.y + 22.0, 14.0, ACCENT);
         }
-    }
-
-    for (door_id, (door, &center)) in building.doors().iter().zip(&doors).enumerate() {
-        let color = if door.other_room.is_some() {
-            MUTED
-        } else {
-            ACCENT
-        };
-        let occupant = frame
-            .people
-            .iter()
-            .find(|p| p.location == Location::Door(door_id));
-        let fill = if occupant.is_some() { ACCENT } else { BLACK };
-        draw_circle(center.x, center.y, 11.0, fill);
-        draw_circle_lines(center.x, center.y, 11.0, 1.5, color);
-        let text_color = if occupant.is_some() { BLACK } else { color };
-        centered_text(
-            &door_id.to_string(),
-            center.x,
-            center.y + 4.0,
-            13.0,
-            text_color,
-        );
-        if door.other_room.is_none() {
-            centered_text(door.kind.label(), center.x, center.y - 17.0, 15.0, color);
-        }
-        if let Some(person) = occupant
-            && center.distance(Vec2::from(mouse_position())) <= 11.0
-        {
+        if center.distance(Vec2::from(mouse_position())) <= radius + 2.0 {
             draw_text(
-                &format!("Persona {}", person.id),
-                center.x + 14.0,
+                format!(
+                    "{} · W = {:.2} m · s = {:.2} s · cola {}",
+                    door.kind.label(),
+                    door.width,
+                    door.service,
+                    queued[door_id]
+                ),
+                center.x + 12.0,
                 center.y - 12.0,
                 16.0,
                 WHITE,
@@ -373,32 +446,8 @@ fn draw_graph(simulation: &Simulation, frame: &SimulationFrame, area: Rect) {
         }
     }
 
-    for (room_id, room) in rooms.iter().enumerate() {
-        draw_rectangle(room.x, room.y, room.w, room.h, BLACK);
-        draw_rectangle_lines(room.x, room.y, room.w, room.h, 2.0, OUTLINE);
-        let kind = match building.rooms()[room_id].kind {
-            RoomKind::Room => "HABITACIÓN",
-            RoomKind::Corridor => "PASILLO",
-            RoomKind::Stairs => "ESCALERA",
-        };
-        let title = format!("{kind} · {room_id}");
-        draw_text(&title, room.x + 14.0, room.y + 26.0, 18.0, WHITE);
-        let people: Vec<_> = frame
-            .people
-            .iter()
-            .filter(|person| person.location == Location::Room(room_id))
-            .collect();
-        draw_text(
-            &format!("{} personas", people.len()),
-            room.x + 14.0,
-            room.y + 48.0,
-            16.0,
-            MUTED,
-        );
-        draw_people_grid(
-            &people,
-            Rect::new(room.x + 14.0, room.y + 63.0, room.w - 28.0, room.h - 78.0),
-        );
+    for (position, id) in walking {
+        draw_person(position, 5.0, id);
     }
 }
 
@@ -415,7 +464,7 @@ fn draw_person(center: Vec2, size: f32, person_id: u32) {
             WHITE,
         );
         draw_text(
-            &format!("Persona {}", person_id),
+            format!("Persona {}", person_id),
             center.x + 12.0,
             center.y - 10.0,
             16.0,
@@ -463,7 +512,7 @@ fn draw_outside(frame: &SimulationFrame) {
         WHITE,
     );
     draw_text(
-        &format!("{} personas evacuadas", people.len()),
+        format!("{} personas evacuadas", people.len()),
         area.x + 16.0,
         area.y + 53.0,
         16.0,
@@ -511,7 +560,7 @@ fn draw_controls(playback: &mut Playback) {
     );
 }
 
-fn draw_timeline(playback: &mut Playback, dragging: &mut bool) {
+fn draw_timeline(playback: &mut Playback, dragging: &mut bool, t95: f64) {
     let x = 48.0;
     let y = screen_height() - 80.0;
     let width = screen_width() - 96.0;
@@ -545,6 +594,10 @@ fn draw_timeline(playback: &mut Playback, dragging: &mut bool) {
             MUTED,
         );
     }
+    // Marca del 95 % de evacuados.
+    let t95_x = x + width * (t95 as f32 / playback.last_frame.max(1) as f32).min(1.0);
+    draw_line(t95_x, y - 14.0, t95_x, y + 14.0, 2.0, WHITE);
+    centered_text("T95", t95_x, y - 18.0, 15.0, WHITE);
     draw_rectangle(x + width * progress - 5.0, y - 7.0, 10.0, 14.0, ACCENT);
     draw_text(
         "ESPACIO: reproducir / pausa     FLECHAS: avanzar / retroceder     R: inicio     FIN: último instante",
@@ -601,23 +654,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn example_layout_keeps_doors_between_rooms_and_exits_to_the_right() {
-        let building = crate::example_building();
+    fn floor_layout_keeps_rooms_inside_their_panel_with_highest_floor_on_top() {
+        let plan = FloorPlan::from_toml(include_str!("../edificio.toml")).unwrap();
         let area = Rect::new(48.0, 155.0, 1264.0, 540.0);
-        let rooms = room_layout(&building, area);
-        let doors = door_layout(&building, &rooms, area);
-
-        for (door, &position) in building.doors().iter().zip(&doors) {
-            assert!(area.contains(position));
-            assert!(rooms.iter().all(|room| !room.contains(position)));
-            let origin = rooms[door.room].center();
-            if let Some(other) = door.other_room {
-                assert_eq!(position, (origin + rooms[other].center()) / 2.0);
-            } else {
-                assert!(position.x > rooms[door.room].right());
-                assert_eq!(position.y, origin.y);
+        let layout = floor_layout(&plan, area);
+        assert_eq!(layout.len(), plan.floors);
+        for (panel, rooms) in &layout {
+            assert_eq!(rooms.len(), plan.nodes.len());
+            for room in rooms {
+                assert!(room.x >= panel.x - 1e-3 && room.right() <= panel.right() + 1e-3);
+                assert!(room.y >= panel.y - 1e-3 && room.bottom() <= panel.bottom() + 1e-3);
             }
         }
+        assert!(layout[plan.floors - 1].0.y <= layout[0].0.y);
+        // Puerta entre dos salas que se tocan: sobre el borde común.
+        let point = door_point(Rect::new(0.0, 0.0, 10.0, 10.0), Rect::new(10.0, 2.0, 5.0, 4.0));
+        assert_eq!(point, vec2(10.0, 4.5));
     }
 
     #[test]

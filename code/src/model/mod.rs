@@ -1,15 +1,17 @@
 //! # Organización del modelo de evacuación
 //!
-//! Este archivo declara los tres módulos que componen el modelo. `entitys`
-//! describe a cada persona y su ubicación. `resources` define las salas, los
-//! nodos de puerta y la distribución de los intervalos de paso. `system` reúne
-//! esas piezas en un edificio y decide cuándo empieza a moverse cada persona,
-//! qué puerta usa y cuándo llega al exterior.
+//! `config` lee y valida `edificio.toml`: la planta tipo (salas con área y
+//! conexiones con longitud), el número de plantas y personas y los parámetros.
+//! `entitys` describe a la persona, sus atributos y su ubicación. `resources`
+//! define las puertas (canales con cola FIFO y tiempo de paso constante), las
+//! estadísticas de escalera y la lista de sucesos. `system` construye el
+//! edificio de una réplica y ejecuta sus sucesos: fin de reacción, llegada a
+//! nodo, fin de servicio de puerta y llegada a la puerta de la calle.
 //!
-//! La simulación consulta el estado de ese edificio para capturar fotogramas.
-//! La interfaz usa esos fotogramas para dibujar la evacuación, y el módulo de
-//! resultados consulta el estado final para calcular las métricas.
+//! La simulación consulta el estado del edificio para capturar fotogramas, la
+//! interfaz los dibuja y el módulo de resultados calcula las métricas finales.
 
+pub mod config;
 pub mod entitys;
 pub mod resources;
 pub mod system;

@@ -1,112 +1,73 @@
 //! # Reloj de captura e historial de la réplica
 //!
-//! `Simulation::new` toma una instantánea en el segundo cero y programa la
-//! primera captura si hay personas dentro. `step` toma el siguiente segundo,
-//! pide al edificio que resuelva todos los sucesos hasta ese instante y guarda
-//! el estado resultante. Si todavía hay ocupantes activos, programa otro segundo.
-//! `run` repite ese procedimiento hasta agotar las capturas y devuelve el último
-//! segundo entero registrado.
+//! El edificio avanza por sucesos con instantes reales; la simulación lo
+//! observa cada segundo entero para que la interfaz pueda reproducirlo.
+//! `Simulation::new` captura el estado en $t = 0$. `step` pide al edificio que
+//! procese los sucesos hasta el siguiente segundo y guarda un fotograma con la
+//! `Location` de cada persona, ordenadas por identificador. `run` repite hasta
+//! que han salido todas (100 %), aunque $T_95$ ya se haya alcanzado antes.
 //!
-//! `SimulationFrame::capture` copia los identificadores y las ubicaciones en
-//! objetos `PersonState`, ordenados por identificador. Cada captura conserva sus
-//! datos aunque el edificio siga cambiando. `frames` facilita a la interfaz ese
-//! historial para navegar a cualquier instante y `building` expone el estado de
-//! la réplica, que los resultados usan para tomar los tiempos exactos. Así, la
-//! reproducción se actualiza cada segundo y las métricas conservan las fracciones
-//! de segundo de los sucesos del edificio.
-//!
-//! Las pruebas usan edificios pequeños para comprobar la réplica vacía, el
-//! retardo de reacción, la duración del recorrido, el reinicio de una réplica
-//! y la validación del acceso a una salida.
+//! `run_headless` ejecuta una réplica sin fotogramas, para las réplicas que
+//! solo aportan resultados. Ambas formas dan exactamente los mismos instantes,
+//! porque los fotogramas solo observan el estado y no alteran los sucesos.
 
-use super::model::{entitys::Location, system::Building};
-use std::collections::VecDeque;
+use crate::model::entitys::Location;
+use crate::model::system::Building;
 
-/// Posición de una persona inmovilizada en un fotograma.
-#[derive(Debug, Clone, Copy)]
+/// Ubicación de una persona en un fotograma.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PersonState {
-    /// Identificador estable para reconocer a la persona durante la reproducción.
     pub id: u32,
-    /// Sala, puerta o exterior en el instante capturado.
     pub location: Location,
 }
 
-/// Estado del edificio observado en un segundo entero.
+/// Estado del edificio en un segundo entero.
+#[derive(Debug, Clone)]
 pub struct SimulationFrame {
-    /// Segundos transcurridos desde la alarma.
+    /// Segundos desde la alarma.
     pub time: u64,
-    /// Estados de los ocupantes, ordenados por identificador.
+    /// Personas ordenadas por identificador.
     pub people: Vec<PersonState>,
 }
 
 impl SimulationFrame {
     fn capture(building: &Building, time: u64) -> Self {
-        let mut people: Vec<PersonState> = building
-            .get_persons()
-            .into_iter()
-            .map(|person| PersonState {
-                id: person.get_id(),
-                location: person.location(),
-            })
+        let people = building
+            .people()
+            .iter()
+            .map(|person| PersonState { id: person.id, location: person.location })
             .collect();
-        people.sort_by_key(|person| person.id);
         Self { time, people }
     }
 }
 
-/// Ejecución completa de una réplica y su historial de reproducción.
+/// Réplica con su historial de fotogramas.
 pub struct Simulation {
-    /// Instantes de captura pendientes en segundos enteros.
-    events_queue: VecDeque<u64>,
-    /// Edificio que resuelve las reacciones y los servicios entre capturas.
     building: Building,
-    /// Último segundo capturado. Las métricas exactas se toman de los sucesos.
-    elapsed_time: u64,
-    /// Historial cronológico, con una instantánea inicial en cero.
     frames: Vec<SimulationFrame>,
 }
 
 impl Simulation {
-    /// Captura el estado inicial y programa el primer segundo si hay ocupantes.
     pub fn new(building: Building) -> Self {
-        let persons = building.get_persons();
-        let mut events_queue = VecDeque::new();
-        if persons.iter().any(|person| person.is_active()) {
-            events_queue.push_back(1);
-        }
-
         let frames = vec![SimulationFrame::capture(&building, 0)];
-        Self {
-            events_queue,
-            building,
-            elapsed_time: 0,
-            frames,
-        }
+        Self { building, frames }
     }
 
+    /// Avanza un segundo; devuelve `false` si ya habían salido todos.
+    pub fn step(&mut self) -> bool {
+        if self.building.is_finished() {
+            return false;
+        }
+        let time = self.frames.last().map_or(0, |frame| frame.time) + 1;
+        self.building.advance_to(time as f64);
+        self.frames.push(SimulationFrame::capture(&self.building, time));
+        true
+    }
+
+    /// Ejecuta hasta el 100 % y devuelve el último segundo capturado.
     pub fn run(&mut self) -> u64 {
         while self.step() {}
-        self.elapsed_time
-    }
-
-    pub fn step(&mut self) -> bool {
-        let Some(simulation_time) = self.events_queue.pop_front() else {
-            return false;
-        };
-        self.building.update(simulation_time);
-        self.elapsed_time = simulation_time;
-        self.frames
-            .push(SimulationFrame::capture(&self.building, simulation_time));
-
-        if self
-            .building
-            .get_persons()
-            .iter()
-            .any(|person| person.is_active())
-        {
-            self.events_queue.push_back(simulation_time + 1);
-        }
-        true
+        self.frames.last().map_or(0, |frame| frame.time)
     }
 
     pub fn frames(&self) -> &[SimulationFrame] {
@@ -118,75 +79,45 @@ impl Simulation {
     }
 }
 
+/// Ejecuta una réplica completa sin guardar fotogramas.
+pub fn run_headless(mut building: Building) -> Building {
+    building.run_to_end();
+    building
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::resources::{Door, DoorKind, Room, RoomKind};
+    use crate::model::config::FloorPlan;
 
-    fn single_room(distance: f64) -> Building {
-        Building::new(
-            vec![Room::new(RoomKind::Room, distance)],
-            vec![Door::new(DoorKind::EmergencyExit, 0, None)],
-        )
-        .unwrap()
+    fn example() -> FloorPlan {
+        FloorPlan::from_toml(include_str!("../edificio.toml")).unwrap()
     }
 
     #[test]
-    fn empty_building_takes_zero_time() {
-        let mut simulation = Simulation::new(single_room(0.0));
-        assert_eq!(simulation.run(), 0);
-    }
-
-    #[test]
-    fn traversal_precedes_door_service_and_preserves_previous_frames() {
-        let mut building = single_room(6.6);
-        building.load_persons(1);
-        let mut simulation = Simulation::new(building);
-
-        let delay = simulation.building().get_persons()[0].reaction_delay();
-        assert!([103, 161, 219, 277].contains(&delay));
-        assert!(simulation.run() >= delay + 6);
+    fn frames_and_headless_give_the_same_exits() {
+        let mut simulation = Simulation::new(Building::new(example(), 42));
+        let last = simulation.run();
+        let headless = run_headless(Building::new(example(), 42));
+        let framed: Vec<_> = simulation.building().people().iter().map(|p| p.evacuated_at).collect();
+        let direct: Vec<_> = headless.people().iter().map(|p| p.evacuated_at).collect();
+        assert_eq!(framed, direct);
+        assert_eq!(last, headless.t100().unwrap().ceil() as u64);
         let frames = simulation.frames();
-        assert!(
-            frames[..(delay as usize + 6)]
-                .iter()
-                .all(|frame| frame.people[0].location == Location::Room(0))
-        );
-        assert_eq!(frames.last().unwrap().people[0].location, Location::Outside);
+        assert_eq!(frames[0].time, 0);
+        assert!(frames[0].people.iter().all(|p| matches!(p.location, Location::Reacting { .. })));
+        assert!(frames.last().unwrap().people.iter().all(|p| p.location == Location::Outside));
+        assert!(frames.windows(2).all(|pair| pair[1].time == pair[0].time + 1));
+        assert!(!simulation.step());
     }
 
     #[test]
-    fn reloading_clears_services_and_restarts_the_clock() {
-        let mut building = single_room(6.6);
-        building.load_persons(9);
-        building.update(300);
-        building.load_persons(3);
-        let mut simulation = Simulation::new(building);
-
-        let total = simulation.run();
-        assert!(total >= 120);
-        assert_eq!(simulation.building.get_persons().len(), 3);
-        assert!(
-            simulation
-                .building
-                .get_persons()
-                .iter()
-                .all(|person| !person.is_active())
-        );
-        assert_eq!(simulation.run(), total);
-    }
-
-    #[test]
-    fn rejects_rooms_without_access_to_an_exit() {
-        assert!(
-            Building::new(
-                vec![
-                    Room::new(RoomKind::Room, 0.0),
-                    Room::new(RoomKind::Stairs, 0.0)
-                ],
-                vec![Door::new(DoorKind::MainExit, 0, None)],
-            )
-            .is_err()
-        );
+    fn empty_building_has_a_single_frame() {
+        let text = include_str!("../edificio.toml")
+            .replace("personas_por_planta = 30", "personas_por_planta = 0");
+        let plan = FloorPlan::from_toml(&text).unwrap();
+        let mut simulation = Simulation::new(Building::new(plan, 1));
+        assert_eq!(simulation.run(), 0);
+        assert_eq!(simulation.building().t95(), Some(0.0));
     }
 }
