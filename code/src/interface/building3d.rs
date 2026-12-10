@@ -203,14 +203,16 @@ impl Geometry {
         pose
     }
 
-    /// Pose cenital que encaja el suelo de `floor` en `area`.
+    /// Pose cenital que encaja el suelo de `floor` en `area`, dejando márgenes
+    /// para el título de la planta y para las puertas a la calle con su cola.
     pub fn floor_pose(&self, floor: usize, area: Rect) -> CameraPose {
+        let inner = Rect::new(area.x + 110.0, area.y + 30.0, area.w - 220.0, area.h - 40.0);
         CameraPose {
             center: self.slab_center(floor),
-            anchor: area.center(),
+            anchor: inner.center(),
             yaw: 0.0,
             pitch: std::f32::consts::FRAC_PI_2,
-            scale: (self.width / area.w).max(self.depth / area.h) * 1.04,
+            scale: (self.width / inner.w.max(1.0)).max(self.depth / inner.h.max(1.0)),
         }
     }
 
@@ -231,7 +233,7 @@ pub fn person_floor(scene: &Scene, location: &Location) -> Option<usize> {
         Location::Reacting { node }
         | Location::DoorQueue { node: Some(node), .. }
         | Location::Crossing { node: Some(node), .. }
-        | Location::Walking { from: node, .. } => Some(node / n),
+        | Location::Walking { node, .. } => Some(node / n),
         _ => None,
     }
 }

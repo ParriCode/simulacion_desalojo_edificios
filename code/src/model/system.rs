@@ -10,27 +10,43 @@
 //! `Building::new` crea las $N_f dot N_p$ personas en $t = 0$, cada una en una
 //! habitación de su planta elegida de forma uniforme (D3), y sortea su retardo
 //! $R tilde "Gamma"(k, theta)$ con media 101 s (D5); las acciones previas ya
-//! están dentro de ese retardo (D4). Crea las puertas (una por conexión de tipo
-//! puerta de cada planta y una a la calle por cada escalera) y programa un «Fin
-//! de reacción» por persona. Todo el azar sale de un `StdRng` con la semilla de
-//! la réplica, así que la misma semilla da la misma réplica.
+//! están dentro de ese retardo (D4). En ese mismo instante decide su salida:
+//! toma $d_P$ y $d_E$ de Dijkstra sobre los puntos de conexión, con rectas
+//! dentro de cada nodo desde el centro de su habitación hasta el centro del
+//! rellano (D7, ver `config`), y sortea la salida con
+//! $p_"princ" = 1 / (1 + e^(-(a + b ln R)))$, $R = d_E / d_P$ (D10), sin
+//! penalización de la principal (D11); si solo una escalera es accesible se usa
+//! esa. Fija la ruta más corta hasta su escalera (así se conoce ya la primera
+//! puerta), sortea la velocidad de escalera, Normal truncada en $[0,07; 1,7]$
+//! m/s, y su tiempo $t_"esc" = f dot ell / v$ (D9; 0 en la planta baja). Como
+//! las distancias del grafo no cambian durante la réplica, decidir en $t = 0$ o
+//! al acabar el retardo es estadísticamente equivalente.
+//!
+//! Crea las puertas (una por conexión de tipo puerta de cada planta y una a la
+//! calle por cada escalera) y programa un «Fin de reacción» por persona. Todo
+//! el azar sale de un `StdRng` con la semilla de la réplica, así que la misma
+//! semilla da la misma réplica. Orden de los sorteos: planta a planta y
+//! persona a persona, (1) habitación, (2) retardo $R_i$, (3) un uniforme para
+//! la salida, solo si las dos escaleras son accesibles, y (4) la velocidad de
+//! escalera (que, por el rechazo, puede consumir varios números). Los sucesos
+//! posteriores no consumen azar.
 //!
 //! ## Sucesos
 //!
-//! - *Fin de reacción*: calcula $d_P$ y $d_E$ con Dijkstra por longitudes $L$
-//!   (D7) y sortea la salida con $p_"princ" = 1 / (1 + e^(-(a + b ln R)))$,
-//!   $R = d_E / d_P$ (D10), sin penalización de la principal (D11). Si solo una
-//!   escalera es accesible se usa esa. Fija la ruta más corta hasta su escalera,
-//!   sortea la velocidad de escalera, Normal truncada en $[0,07; 1,7]$ m/s, y su
-//!   tiempo $t_"esc" = f dot ell / v$ (D9; 0 en la planta baja). Después decide
-//!   en su habitación.
-//! - *Decidir en un nodo*: si es el rellano de su escalera deja de contar en el
-//!   nodo y baja; si la siguiente conexión de su ruta es una puerta, se pone en
-//!   su cola; si es un paso, lo recorre a $v(D)$ según la densidad del nodo que
-//!   deja (D8) y programa la Llegada a nodo.
-//! - *Llegada a nodo*: resta a la persona del nodo que deja, la suma al nuevo y
-//!   vuelve a decidir. La densidad cuenta a todos los presentes, también a
-//!   quienes aún reaccionan.
+//! - *Fin de reacción*: la persona empieza a andar el primer tramo, del centro
+//!   de su habitación al punto de la primera conexión de su ruta.
+//! - *Tramo* (`start_leg`): recta dentro del nodo en que está, a $v(D)$ con
+//!   la densidad de ese nodo al empezarlo (D8), hasta el punto de la siguiente
+//!   conexión o, en el rellano de su escalera, hasta su centro. Programa el
+//!   Fin de tramo.
+//! - *Fin de tramo*: en el centro del rellano deja de contar en el nodo y baja;
+//!   ante una puerta se pone en su cola; ante un paso lo cruza al momento (o en
+//!   `largo` / $v(D)$ si tiene largo) y programa la Llegada a nodo.
+//! - *Llegada a nodo*: llega al punto de entrada del nodo siguiente; resta a la
+//!   persona del nodo que deja, la suma al nuevo y empieza el siguiente tramo.
+//!   La persona cuenta en un nodo mientras lo recorre y mientras espera o cruza
+//!   su puerta. La densidad cuenta a todos los presentes, también a quienes aún
+//!   reaccionan.
 //! - *Fin de servicio de puerta*: tras $s$ segundos, quien cruza una puerta
 //!   interior llega al otro lado; quien cruza una puerta a la calle queda
 //!   evacuado. Al llegar a $ceil(0,95 N)$ evacuados se anota $T_95$ y la réplica
@@ -38,8 +54,8 @@
 //! - *Llegada a la puerta de la calle*: tras $t_"esc"$, anota $t_"ll"$ y se pone
 //!   en la cola de la puerta a la calle de su salida.
 
-use super::config::{ConnectionKind, FloorPlan, NodeKind, Parameters};
-use super::entitys::{ExitKind, Location, Person};
+use super::config::{ConnectionKind, FloorPlan, NodeKind, Parameters, Point};
+use super::entitys::{Decision, ExitKind, Location, Person, QueueWait};
 use super::resources::{Door, DoorKind, Event, EventQueue, StairStats};
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
@@ -99,10 +115,6 @@ pub fn t95_rank(population: usize) -> usize {
 pub struct Building {
     plan: FloorPlan,
     seed: u64,
-    rng: StdRng,
-    /// Distancias de cada nodo local a cada escalera (Dijkstra).
-    d_main: Vec<Option<f64>>,
-    d_emergency: Vec<Option<f64>>,
     people: Vec<Person>,
     doors: Vec<Door>,
     /// Puerta de cada conexión global, si es de tipo puerta.
@@ -155,32 +167,68 @@ impl Building {
         let rooms: Vec<usize> = (0..n)
             .filter(|&node| plan.nodes[node].kind == NodeKind::Habitacion)
             .collect();
+        // Distancias (Dijkstra sobre los puntos de conexión) y rutas locales de
+        // cada habitación a cada escalera.
+        let (d_main, d_emergency) = (
+            plan.distances_to(plan.main_stair),
+            plan.distances_to(plan.emergency_stair),
+        );
+        let routes_to = |stair: Option<usize>| -> Vec<Option<Vec<usize>>> {
+            (0..n).map(|node| plan.route(node, stair?)).collect()
+        };
+        let routes = [routes_to(plan.main_stair), routes_to(plan.emergency_stair)];
+        let length_per_floor = plan.stair_length_per_floor();
+
         let reaction = reaction_distribution(&params);
         let mut people = Vec::with_capacity(plan.floors * plan.people_per_floor);
         let mut occupancy = vec![0; plan.floors * n];
         let mut events = EventQueue::default();
         for floor in 0..plan.floors {
             for _ in 0..plan.people_per_floor {
-                let node = floor * n + rooms[rng.random_range(0..rooms.len())];
+                // Sorteos (1) y (2): habitación y retardo.
+                let local = rooms[rng.random_range(0..rooms.len())];
+                let node = floor * n + local;
                 let delay = reaction.sample(&mut rng);
+                // Sorteo (3): salida, solo si las dos escaleras son accesibles.
+                let (main, emergency) = (d_main[local], d_emergency[local]);
+                let (exit, p_main) = match (main, emergency) {
+                    (Some(main), Some(emergency)) => {
+                        let p = main_exit_probability(&params, main, emergency);
+                        let draw: f64 = rng.random();
+                        (if draw < p { ExitKind::Main } else { ExitKind::Emergency }, p)
+                    }
+                    (Some(_), None) => (ExitKind::Main, 1.0),
+                    (None, Some(_)) => (ExitKind::Emergency, 0.0),
+                    (None, None) => unreachable!("La configuración valida el acceso a una escalera"),
+                };
+                let route = routes[exit_slot(exit)][local]
+                    .as_ref()
+                    .expect("Escalera accesible")
+                    .iter()
+                    .map(|&connection| floor * m + connection)
+                    .collect();
+                // Sorteo (4): velocidad en escalera (también en la planta baja).
+                let speed = sample_stair_speed(&params, &mut rng);
+                let decision = Decision {
+                    d_main: main,
+                    d_emergency: emergency,
+                    p_main,
+                    exit,
+                    route,
+                    stair_speed: speed,
+                    stair_time: stair_time(floor, length_per_floor, speed),
+                };
                 let id = people.len();
                 occupancy[node] += 1;
                 events.schedule(delay, Event::ReactionEnd { person: id });
-                people.push(Person::new(id as u32, floor, node, delay));
+                people.push(Person::new(id as u32, floor, node, delay, decision));
             }
         }
 
-        let (d_main, d_emergency) = (
-            plan.distances_to(plan.main_stair),
-            plan.distances_to(plan.emergency_stair),
-        );
         let empty = people.is_empty();
         Self {
             plan,
             seed,
-            rng,
-            d_main,
-            d_emergency,
             people,
             doors,
             connection_door,
@@ -271,11 +319,21 @@ impl Building {
 
     fn handle(&mut self, event: Event) {
         match event {
-            Event::ReactionEnd { person } => self.reaction_end(person),
+            Event::ReactionEnd { person } => {
+                // Todo se decidió en t = 0: solo empieza a andar desde el centro.
+                let start = self.people[person].start_node;
+                let center = self.plan.nodes[self.split_node(start).1].center();
+                self.start_leg(person, start, center);
+            }
+            Event::LegEnd { person } => self.leg_end(person),
             Event::NodeArrival { person, from, to } => {
                 self.occupancy[from] -= 1;
                 self.occupancy[to] += 1;
-                self.decide(person, to);
+                // Entra por el punto de la conexión que acaba de cruzar.
+                let connection = self.people[person].next_connection().expect("Conexión cruzada");
+                let entry = self.plan.connections[self.split_connection(connection).1].point;
+                self.people[person].next_step += 1;
+                self.start_leg(person, to, entry);
             }
             Event::DoorServiceEnd { door } => self.door_service_end(door),
             Event::StreetArrival { person, exit } => {
@@ -290,44 +348,6 @@ impl Building {
         }
     }
 
-    fn reaction_end(&mut self, id: usize) {
-        let (floor, local) = self.split_node(self.people[id].start_node);
-        let (d_main, d_emergency) = (self.d_main[local], self.d_emergency[local]);
-        let (exit, p_main) = match (d_main, d_emergency) {
-            (Some(main), Some(emergency)) => {
-                let p = main_exit_probability(&self.plan.params, main, emergency);
-                let draw: f64 = self.rng.random();
-                (if draw < p { ExitKind::Main } else { ExitKind::Emergency }, p)
-            }
-            (Some(_), None) => (ExitKind::Main, 1.0),
-            (None, Some(_)) => (ExitKind::Emergency, 0.0),
-            (None, None) => unreachable!("La configuración valida el acceso a una escalera"),
-        };
-        let stair = self.stair_of(exit);
-        let m = self.plan.connections.len();
-        let route = self
-            .plan
-            .route(local, stair)
-            .expect("Escalera accesible")
-            .into_iter()
-            .map(|connection| floor * m + connection)
-            .collect();
-        let speed = sample_stair_speed(&self.plan.params, &mut self.rng);
-        let time = stair_time(floor, self.plan.stair_length_per_floor(), speed);
-
-        let person = &mut self.people[id];
-        person.d_main = d_main;
-        person.d_emergency = d_emergency;
-        person.p_main = Some(p_main);
-        person.exit = Some(exit);
-        person.route = route;
-        person.next_step = 0;
-        person.stair_speed = Some(speed);
-        person.stair_time = Some(time);
-        let start = person.start_node;
-        self.decide(id, start);
-    }
-
     fn stair_of(&self, exit: ExitKind) -> usize {
         match exit {
             ExitKind::Main => self.plan.main_stair,
@@ -336,38 +356,58 @@ impl Building {
         .expect("Salida con escalera")
     }
 
-    /// Decide qué hace la persona `id` al estar en el nodo global `node`.
-    fn decide(&mut self, id: usize, node: usize) {
+    /// Velocidad $v(D)$ con la densidad actual del nodo global `node` (D8).
+    fn node_speed(&self, node: usize) -> f64 {
+        let area = self.plan.nodes[self.split_node(node).1].area();
+        walking_speed(&self.plan.params, self.occupancy[node] as f64 / area)
+    }
+
+    /// Empieza el tramo recto de la persona `id` dentro del nodo global `node`
+    /// desde `from`: hasta el punto de su siguiente conexión o, si ya no le
+    /// quedan, hasta el centro del rellano de su escalera.
+    fn start_leg(&mut self, id: usize, node: usize, from: Point) {
         let now = self.time;
+        let to = match self.people[id].next_connection() {
+            Some(connection) => self.plan.connections[self.split_connection(connection).1].point,
+            None => {
+                let local = self.split_node(node).1;
+                debug_assert_eq!(local, self.stair_of(self.people[id].exit));
+                self.plan.nodes[local].center()
+            }
+        };
+        let end = now + from.distance(to) / self.node_speed(node);
+        self.people[id].location = Location::Walking { node, from, to, start: now, end };
+        self.events.schedule(end, Event::LegEnd { person: id });
+    }
+
+    /// Fin de tramo: baja por la escalera, se pone en la cola de la puerta o
+    /// cruza el paso.
+    fn leg_end(&mut self, id: usize) {
+        let now = self.time;
+        let Location::Walking { node, to: point, .. } = self.people[id].location else {
+            unreachable!("Solo termina un tramo quien anda");
+        };
         let (floor, local) = self.split_node(node);
-        let exit = self.people[id].exit.expect("Salida elegida");
-        if local == self.stair_of(exit) {
+        let Some(connection) = self.people[id].next_connection() else {
+            // Centro del rellano: deja el nodo y empieza a bajar.
             self.occupancy[node] -= 1;
             let person = &mut self.people[id];
-            let end = now + person.stair_time.expect("Tiempo de escalera");
+            let exit = person.exit;
+            let end = now + person.stair_time;
             person.location = Location::Stairs { exit, floor, start: now, end };
             self.events.schedule(end, Event::StreetArrival { person: id, exit });
             return;
-        }
-        let person = &mut self.people[id];
-        let connection = person.next_connection().expect("Ruta hasta la escalera");
-        person.next_step += 1;
+        };
         if let Some(door) = self.connection_door[connection] {
             self.enqueue(id, door, Some(node));
             return;
         }
-        let (_, local_connection) = self.split_connection(connection);
-        let link = &self.plan.connections[local_connection];
+        // Paso: se cruza al momento, más su largo a la velocidad del nodo que deja.
+        let link = &self.plan.connections[self.split_connection(connection).1];
         let to = floor * self.plan.nodes.len() + link.other(local);
-        let density = self.occupancy[node] as f64 / self.plan.nodes[local].area();
-        let end = now + link.length / walking_speed(&self.plan.params, density);
-        self.people[id].location = Location::Walking {
-            connection,
-            from: node,
-            to,
-            start: now,
-            end,
-        };
+        let length = link.length;
+        let end = if length > 0.0 { now + length / self.node_speed(node) } else { now };
+        self.people[id].location = Location::Walking { node, from: point, to: point, start: now, end };
         self.events.schedule(end, Event::NodeArrival { person: id, from: node, to });
     }
 
@@ -393,6 +433,7 @@ impl Building {
         let person = &mut self.people[id];
         let wait = now - person.queued_at;
         person.queue_wait += wait;
+        person.waits.push(QueueWait { door: door_id, start: now, wait });
         let Location::DoorQueue { node, .. } = person.location else {
             unreachable!("Solo se atiende a quien está en la cola");
         };
@@ -459,7 +500,9 @@ pub(crate) mod tests {
         FloorPlan::from_toml(&text).unwrap()
     }
 
-    const ROOM_TO_STAIR: &str = r#"
+    /// Sala de 10 x 10 m unida por un paso sin largo a un rellano de 10 x 10 m:
+    /// paso en (10, 5), 5 m desde el centro de la sala y 5 m hasta el del rellano.
+    pub(crate) const ROOM_TO_STAIR: &str = r#"
 [[sala]]
 nombre = "Sala"
 tipo = "habitacion"
@@ -472,13 +515,48 @@ nombre = "Escalera"
 tipo = "escalera_principal"
 x = 10.0
 y = 0.0
-ancho = 2.0
-fondo = 2.0
+ancho = 10.0
+fondo = 10.0
 [[conexion]]
 desde = "Sala"
 hasta = "Escalera"
 tipo = "paso"
-largo = 0.0
+"#;
+
+    /// Sala, pasillo y rellano de 10 x 10 m en fila: puerta de 0,6 m en (10, 5)
+    /// y paso de 2 m de largo en (20, 5). Tramos: 5 + 10 + 2 (largo) + 5 m.
+    const ROOM_CORRIDOR_STAIR: &str = r#"
+[[sala]]
+nombre = "Sala"
+tipo = "habitacion"
+x = 0.0
+y = 0.0
+ancho = 10.0
+fondo = 10.0
+[[sala]]
+nombre = "Pasillo"
+tipo = "pasillo"
+x = 10.0
+y = 0.0
+ancho = 10.0
+fondo = 10.0
+[[sala]]
+nombre = "Escalera"
+tipo = "escalera_principal"
+x = 20.0
+y = 0.0
+ancho = 10.0
+fondo = 10.0
+[[conexion]]
+desde = "Sala"
+hasta = "Pasillo"
+tipo = "puerta"
+ancho = 0.6
+[[conexion]]
+desde = "Pasillo"
+hasta = "Escalera"
+tipo = "paso"
+largo = 2.0
 "#;
 
     fn sorted_exits(building: &Building) -> Vec<f64> {
@@ -520,7 +598,7 @@ largo = 0.0
 
     #[test]
     fn street_door_serves_one_person_every_s_seconds() {
-        // Retardo casi nulo y paso de 0 m: todos llegan juntos a la puerta.
+        // Retardo casi nulo y los mismos 10 m para todos: llegan juntos a la puerta.
         let plan = plan("retardo_media = 0.001\nancho_principal = 0.5", 20, 1, ROOM_TO_STAIR);
         let mut building = Building::new(plan, 1);
         building.run_to_end();
@@ -538,40 +616,7 @@ largo = 0.0
 
     #[test]
     fn interior_door_is_a_server_with_its_own_width() {
-        let rooms = r#"
-[[sala]]
-nombre = "Sala"
-tipo = "habitacion"
-x = 0.0
-y = 0.0
-ancho = 10.0
-fondo = 10.0
-[[sala]]
-nombre = "Pasillo"
-tipo = "pasillo"
-x = 10.0
-y = 0.0
-ancho = 2.0
-fondo = 2.0
-[[sala]]
-nombre = "Escalera"
-tipo = "escalera_principal"
-x = 12.0
-y = 0.0
-ancho = 2.0
-fondo = 2.0
-[[conexion]]
-desde = "Sala"
-hasta = "Pasillo"
-tipo = "puerta"
-ancho = 0.6
-[[conexion]]
-desde = "Pasillo"
-hasta = "Escalera"
-tipo = "paso"
-largo = 0.0
-"#;
-        let plan = plan("retardo_media = 0.001\nancho_principal = 100.0", 10, 1, rooms);
+        let plan = plan("retardo_media = 0.001\nancho_principal = 100.0", 10, 1, ROOM_CORRIDOR_STAIR);
         let mut building = Building::new(plan, 3);
         building.run_to_end();
         let s = 1.0 / (1.03 * 0.6);
@@ -593,31 +638,82 @@ largo = 0.0
     }
 
     #[test]
-    fn a_lone_walker_moves_at_free_speed() {
-        let rooms = ROOM_TO_STAIR.replace("largo = 0.0", "largo = 12.0");
-        let mut building = Building::new(plan("", 1, 1, &rooms), 5);
+    fn a_lone_walker_takes_the_sum_of_legs_over_free_speed_plus_door_times() {
+        let mut building = Building::new(plan("", 1, 1, ROOM_CORRIDOR_STAIR), 5);
+        let route = building.people()[0].route.clone();
+        let legs = building.plan().path_legs(0, &route);
+        let length: f64 = legs.iter().map(|leg| leg.length()).sum();
+        assert_eq!(length, 5.0 + 10.0 + 2.0 + 5.0);
+        assert_eq!(building.people()[0].d_main, Some(length));
         building.run_to_end();
         let person = &building.people()[0];
-        let s = 1.0 / (1.03 * 0.8);
-        let expected = person.reaction + 12.0 / 1.2 + s;
+        let (s_door, s_street) = (1.0 / (1.03 * 0.6), 1.0 / (1.03 * 0.8));
+        let expected = person.reaction + length / 1.2 + s_door + s_street;
         assert!((person.evacuated_at.unwrap() - expected).abs() < 1e-9);
+        // Llega a la puerta de la calle tras los tramos y la puerta interior.
+        let arrival = person.reaction + length / 1.2 + s_door;
+        assert!((person.door_arrival.unwrap() - arrival).abs() < 1e-9);
     }
 
     #[test]
-    fn crowded_room_slows_walkers_down() {
-        // 100 personas en 10 m²: D = 10 > 0,54 → velocidad mínima 0,1 m/s.
-        let rooms = ROOM_TO_STAIR
-            .replacen("ancho = 10.0", "ancho = 1.0", 1)
-            .replace("largo = 0.0", "largo = 1.0");
-        let mut building = Building::new(plan("retardo_media = 0.001", 100, 1, &rooms), 9);
-        building.run_to_end();
-        let first = building
-            .people()
-            .iter()
-            .min_by(|a, b| a.reaction.total_cmp(&b.reaction))
-            .unwrap();
-        let arrival = first.door_arrival.unwrap() - first.reaction;
-        assert!((arrival - 1.0 / 0.1).abs() < 1e-9, "llegada {arrival}");
+    fn walkers_carry_their_points_inside_the_room() {
+        let mut building = Building::new(plan("", 1, 1, ROOM_CORRIDOR_STAIR), 5);
+        let reaction = building.people()[0].reaction;
+        building.advance_to(reaction + 1.0);
+        let Location::Walking { node, from, to, start, end } = building.people()[0].location else {
+            panic!("Debe estar andando");
+        };
+        assert_eq!(node, 0);
+        assert_eq!((from, to), (Point::new(5.0, 5.0), Point::new(10.0, 5.0)));
+        assert!((start - reaction).abs() < 1e-12);
+        assert!((end - (reaction + 5.0 / 1.2)).abs() < 1e-9);
+        // Tras la puerta anda por el pasillo de un punto de conexión al otro.
+        building.advance_to(reaction + 5.0 / 1.2 + 1.0 / (1.03 * 0.6) + 1.0);
+        let Location::Walking { node, from, to, .. } = building.people()[0].location else {
+            panic!("Debe estar andando por el pasillo");
+        };
+        assert_eq!(node, 1);
+        assert_eq!((from, to), (Point::new(10.0, 5.0), Point::new(20.0, 5.0)));
+        assert_eq!(building.people()[0].next_step, 1);
+    }
+
+    #[test]
+    fn crowded_room_slows_its_leg_down() {
+        // Sala de 2 x 5 m (10 m²), 1 m del centro al paso, y rellano grande.
+        let rooms = r#"
+[[sala]]
+nombre = "Sala"
+tipo = "habitacion"
+x = 0.0
+y = 0.0
+ancho = 2.0
+fondo = 5.0
+[[sala]]
+nombre = "Escalera"
+tipo = "escalera_principal"
+x = 2.0
+y = 0.0
+ancho = 10.0
+fondo = 10.0
+[[conexion]]
+desde = "Sala"
+hasta = "Escalera"
+tipo = "paso"
+"#;
+        let landing = Point::new(2.0, 2.5).distance(Point::new(7.0, 5.0));
+        let first_leg = |people: usize| {
+            let mut building = Building::new(plan("retardo_media = 0.001", people, 1, rooms), 9);
+            building.run_to_end();
+            let first = building
+                .people()
+                .iter()
+                .min_by(|a, b| a.reaction.total_cmp(&b.reaction))
+                .unwrap();
+            first.door_arrival.unwrap() - first.reaction - landing / 1.2
+        };
+        // Sola: 1 m a 1,2 m/s. Con 100 personas en 10 m², D = 10 > 0,54: 0,1 m/s.
+        assert!((first_leg(1) - 1.0 / 1.2).abs() < 1e-9);
+        assert!((first_leg(100) - 1.0 / 0.1).abs() < 1e-9);
     }
 
     #[test]
@@ -634,7 +730,7 @@ largo = 0.0
         let mut building = Building::new(plan("", 10, 3, ROOM_TO_STAIR), 13);
         building.run_to_end();
         for person in building.people() {
-            let (v, t) = (person.stair_speed.unwrap(), person.stair_time.unwrap());
+            let (v, t) = (person.stair_speed, person.stair_time);
             assert!((0.07..=1.7).contains(&v));
             if person.floor == 0 {
                 assert_eq!(t, 0.0);
@@ -646,94 +742,142 @@ largo = 0.0
     }
 
     #[test]
-    fn route_is_the_dijkstra_shortest_path_by_length() {
+    fn people_route_around_a_meeting_room_that_used_to_be_a_free_shortcut() {
+        // Con puertas de 0 m, la sala de reuniones (dos puertas, a A y a B)
+        // unía A y B gratis y ganaba al paso de 1 m. Ahora cruzarla cuesta 10 m.
         let rooms = r#"
 [[sala]]
-nombre = "Sala"
+nombre = "Despacho"
 tipo = "habitacion"
 x = 0.0
-y = 0.0
+y = -4.0
 ancho = 4.0
 fondo = 4.0
 [[sala]]
 nombre = "A"
 tipo = "pasillo"
-x = 4.0
+x = 0.0
 y = 0.0
-ancho = 2.0
-fondo = 2.0
+ancho = 10.0
+fondo = 4.0
 [[sala]]
 nombre = "B"
 tipo = "pasillo"
-x = 4.0
-y = 2.0
-ancho = 2.0
-fondo = 2.0
+x = 10.0
+y = 0.0
+ancho = 10.0
+fondo = 4.0
 [[sala]]
-nombre = "C"
+nombre = "Reuniones"
 tipo = "pasillo"
-x = 6.0
-y = 2.0
-ancho = 2.0
-fondo = 2.0
+x = 0.0
+y = 4.0
+ancho = 20.0
+fondo = 6.0
 [[sala]]
 nombre = "Escalera"
 tipo = "escalera_principal"
-x = 8.0
+x = 20.0
 y = 0.0
-ancho = 2.0
-fondo = 2.0
-[[sala]]
-nombre = "Emergencia"
-tipo = "escalera_emergencia"
-x = 8.0
-y = 4.0
-ancho = 2.0
-fondo = 2.0
+ancho = 4.0
+fondo = 4.0
 [[conexion]]
-desde = "Sala"
+desde = "Despacho"
 hasta = "A"
-tipo = "paso"
-largo = 1.0
+tipo = "puerta"
 [[conexion]]
 desde = "A"
-hasta = "Escalera"
-tipo = "paso"
-largo = 10.0
-[[conexion]]
-desde = "Sala"
 hasta = "B"
 tipo = "paso"
 largo = 1.0
 [[conexion]]
+desde = "Reuniones"
+hasta = "A"
+tipo = "puerta"
+[[conexion]]
+desde = "Reuniones"
+hasta = "B"
+tipo = "puerta"
+[[conexion]]
 desde = "B"
-hasta = "C"
-tipo = "paso"
-largo = 3.0
-[[conexion]]
-desde = "C"
 hasta = "Escalera"
-tipo = "paso"
-largo = 3.0
-[[conexion]]
-desde = "C"
-hasta = "Emergencia"
-tipo = "paso"
-largo = 20.0
+tipo = "puerta"
 "#;
-        let mut building = Building::new(plan("", 30, 2, rooms), 17);
+        let mut building = Building::new(plan("", 4, 2, rooms), 17);
         building.run_to_end();
-        let m = 6;
+        let expected = 2.0 + 68f64.sqrt() + 1.0 + 10.0 + 2.0;
         for person in building.people() {
-            assert_eq!(person.d_main, Some(7.0));
-            assert_eq!(person.d_emergency, Some(24.0));
-            let offset = person.floor * m;
-            let expected = match person.exit.unwrap() {
-                ExitKind::Main => vec![offset + 2, offset + 3, offset + 4],
-                ExitKind::Emergency => vec![offset + 2, offset + 3, offset + 5],
-            };
-            assert_eq!(person.route, expected);
+            assert!((person.d_main.unwrap() - expected).abs() < 1e-12);
+            let offset = person.floor * 5;
+            assert_eq!(person.route, vec![offset, offset + 1, offset + 4]);
         }
+        // Las puertas de la sala de reuniones no atienden a nadie.
+        for door in building.doors() {
+            if let DoorKind::Interior { connection } = door.kind
+                && matches!(connection % 5, 2 | 3)
+            {
+                assert_eq!(door.stats.served, 0);
+            }
+        }
+    }
+
+    #[test]
+    fn every_person_has_exit_route_and_p_main_at_time_zero() {
+        // Edificio de ejemplo sin procesar ningún suceso: todo se decide en t = 0.
+        let plan = FloorPlan::from_toml(include_str!("../../edificio.toml")).unwrap();
+        let building = Building::new(plan, 2026);
+        assert_eq!(building.time, 0.0);
+        assert_eq!(building.evacuated(), 0);
+        let plan = building.plan();
+        let (n, m) = (plan.nodes.len(), plan.connections.len());
+        for person in building.people() {
+            assert!(matches!(person.location, Location::Reacting { node } if node == person.start_node));
+            let (floor, local) = building.split_node(person.start_node);
+            let (d_main, d_emergency) = (person.d_main.unwrap(), person.d_emergency.unwrap());
+            let p = main_exit_probability(&plan.params, d_main, d_emergency);
+            assert_eq!(person.p_main, p);
+            // La ruta sale de su habitación y acaba en la escalera de la salida elegida.
+            let stair = match person.exit {
+                ExitKind::Main => plan.main_stair,
+                ExitKind::Emergency => plan.emergency_stair,
+            }
+            .unwrap();
+            assert!(!person.route.is_empty());
+            let mut node = local;
+            for &connection in &person.route {
+                assert_eq!(connection / m, floor);
+                node = plan.connections[connection % m].other(node);
+            }
+            assert_eq!(node, stair);
+            assert!(node < n);
+            assert!((0.07..=1.7).contains(&person.stair_speed));
+            let expected = stair_time(floor, plan.stair_length_per_floor(), person.stair_speed);
+            assert_eq!(person.stair_time, expected);
+        }
+        // Una sola escalera accesible: sin sorteo, p_princ = 1 y salida principal.
+        let single = Building::new(super::tests::plan("", 5, 2, ROOM_TO_STAIR), 3);
+        for person in single.people() {
+            assert_eq!((person.exit, person.p_main), (ExitKind::Main, 1.0));
+            assert_eq!(person.d_emergency, None);
+            assert_eq!(person.route.len(), 1);
+        }
+    }
+
+    #[test]
+    fn deciding_at_time_zero_keeps_the_draw_order_reproducible() {
+        let plan = FloorPlan::from_toml(include_str!("../../edificio.toml")).unwrap();
+        let decisions = |building: &Building| -> Vec<_> {
+            building
+                .people()
+                .iter()
+                .map(|p| (p.start_node, p.reaction, p.exit, p.route.clone(), p.stair_speed))
+                .collect()
+        };
+        let before = Building::new(plan.clone(), 99);
+        let mut after = Building::new(plan, 99);
+        after.run_to_end();
+        // Recorrer la réplica no cambia lo decidido en t = 0.
+        assert_eq!(decisions(&before), decisions(&after));
     }
 
     #[test]

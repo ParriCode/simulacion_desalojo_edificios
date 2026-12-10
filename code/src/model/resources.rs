@@ -40,15 +40,6 @@ pub enum DoorKind {
     Street(ExitKind),
 }
 
-impl DoorKind {
-    pub fn label(self) -> &'static str {
-        match self {
-            DoorKind::Interior { .. } => "Interior",
-            DoorKind::Street(exit) => exit.label(),
-        }
-    }
-}
-
 /// Acumuladores de una puerta durante la réplica.
 #[derive(Debug, Clone, Default)]
 pub struct DoorStats {
@@ -131,7 +122,11 @@ impl StairStats {
 pub enum Event {
     /// Fin del retardo $R_i$ de la persona.
     ReactionEnd { person: usize },
-    /// La persona llega a `to` desde `from` (tras un paso o una puerta).
+    /// La persona termina el tramo que anda dentro de su nodo: llega al punto
+    /// de su siguiente conexión o al centro del rellano de su escalera.
+    LegEnd { person: usize },
+    /// La persona llega al punto de entrada de `to` desde `from` (tras cruzar
+    /// una puerta o un paso).
     NodeArrival { person: usize, from: usize, to: usize },
     /// Termina el servicio de la puerta `door`.
     DoorServiceEnd { door: usize },

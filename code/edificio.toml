@@ -5,9 +5,14 @@
 #
 # [[sala]]      nodo del grafo: rectángulo x, y, ancho, fondo (área A = ancho · fondo).
 #               tipo: habitacion | pasillo | escalera_principal | escalera_emergencia
-# [[conexion]]  puerta: 0 m, canal de la sala con s = 1 / (flujo_puerta · W);
+#               Dentro de una sala se anda en línea recta desde su centro o desde
+#               el punto por el que se entra; en un rellano, hasta su centro.
+# [[conexion]]  une dos salas que comparten pared (tramo común de largo > 0); su
+#               punto es el centro de ese tramo de pared.
+#               puerta: canal de la sala con s = 1 / (flujo_puerta · W);
 #                       W = ancho (opcional, por defecto ancho_resto).
-#               paso:   tramo sin capacidad de longitud `largo` (m).
+#               paso:   abertura sin capacidad; `largo` (opcional, m, por defecto
+#                       0) es una longitud extra que se anda al cruzarla.
 
 [edificio]
 plantas = 5               # N_f
@@ -53,40 +58,16 @@ y = 5.0
 ancho = 4.0
 fondo = 4.0
 
-# --- Pasillo, en cuatro tramos ---
+# --- Pasillo: un único nodo de 24 x 2 m ---
 [[sala]]
-nombre = "Pasillo 0"
+nombre = "Pasillo"
 tipo = "pasillo"
 x = 4.0
 y = 6.0
-ancho = 4.0
+ancho = 24.0
 fondo = 2.0
 
-[[sala]]
-nombre = "Pasillo 1"
-tipo = "pasillo"
-x = 8.0
-y = 6.0
-ancho = 8.0
-fondo = 2.0
-
-[[sala]]
-nombre = "Pasillo 2"
-tipo = "pasillo"
-x = 16.0
-y = 6.0
-ancho = 8.0
-fondo = 2.0
-
-[[sala]]
-nombre = "Pasillo 3"
-tipo = "pasillo"
-x = 24.0
-y = 6.0
-ancho = 4.0
-fondo = 2.0
-
-# --- Despachos del lado norte ---
+# --- Despachos del lado norte, pegados al pasillo ---
 [[sala]]
 nombre = "Despacho 1"
 tipo = "habitacion"
@@ -144,74 +125,57 @@ y = 8.0
 ancho = 8.0
 fondo = 6.0
 
-# --- Conexiones ---
+# --- Conexiones (cada puerta en el centro de la pared común) ---
 [[conexion]]
-desde = "Pasillo 0"
+desde = "Pasillo"
 hasta = "Escalera principal"
 tipo = "puerta"
 ancho = 1.0
 
 [[conexion]]
-desde = "Pasillo 3"
+desde = "Pasillo"
 hasta = "Escalera de emergencia"
 tipo = "puerta"
 ancho = 1.0
 
 [[conexion]]
-desde = "Pasillo 0"
-hasta = "Pasillo 1"
-tipo = "paso"
-largo = 6.0
-
-[[conexion]]
-desde = "Pasillo 1"
-hasta = "Pasillo 2"
-tipo = "paso"
-largo = 8.0
-
-[[conexion]]
-desde = "Pasillo 2"
-hasta = "Pasillo 3"
-tipo = "paso"
-largo = 6.0
-
-[[conexion]]
 desde = "Despacho 1"
-hasta = "Pasillo 0"
+hasta = "Pasillo"
 tipo = "puerta"
 
 [[conexion]]
 desde = "Despacho 2"
-hasta = "Pasillo 1"
+hasta = "Pasillo"
 tipo = "puerta"
 
 [[conexion]]
 desde = "Despacho 3"
-hasta = "Pasillo 2"
+hasta = "Pasillo"
 tipo = "puerta"
 
 [[conexion]]
 desde = "Despacho 4"
-hasta = "Pasillo 3"
+hasta = "Pasillo"
 tipo = "puerta"
 
 [[conexion]]
 desde = "Despacho 5"
-hasta = "Pasillo 1"
+hasta = "Pasillo"
 tipo = "puerta"
 
-# La sala de reuniones tiene dos puertas: dos canales de servicio.
+# La sala de reuniones tiene dos puertas (dos canales de servicio): una al
+# pasillo y otra al Despacho 6. Cruzar una sala cuesta su recorrido real.
 [[conexion]]
 desde = "Sala de reuniones"
-hasta = "Pasillo 1"
+hasta = "Pasillo"
 tipo = "puerta"
 
 [[conexion]]
 desde = "Sala de reuniones"
-hasta = "Pasillo 2"
+hasta = "Despacho 6"
 tipo = "puerta"
 
 [[conexion]]
 desde = "Despacho 6"
-hasta = "Pasillo 3"
+hasta = "Pasillo"
 tipo = "puerta"

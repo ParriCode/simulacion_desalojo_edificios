@@ -1,4 +1,4 @@
-//! # Reproducción, edificio en 3D, grafo de cada planta y resultados
+//! # Reproducción, edificio en 3D, plano de cada planta y resultados
 //!
 //! `run` contiene el bucle de Macroquad sobre el historial ya calculado de la
 //! réplica 0. `Playback` gobierna la reproducción: `seek` mueve el cursor y
@@ -9,10 +9,19 @@
 //! ortográfico una caja con una losa por planta, las escaleras exteriores con
 //! quienes bajan por ellas y las puertas a la calle; se gira arrastrando el
 //! ratón. Al hacer clic en una planta (o pulsar su número) la cámara se anima
-//! (`camera`) hasta verla desde arriba y se dibuja su grafo (`floor_graph`) con
-//! el aspecto de columnas por número de conexiones hasta la escalera. ESC o
+//! (`camera`) hasta verla desde arriba y se dibuja su plano (`floor_graph`): las
+//! salas con sus rectángulos reales, pegadas, con las puertas en amarillo. ESC o
 //! «Volver al edificio» deshacen la animación. En las dos vistas, `hover`
-//! muestra la ficha de la persona, puerta, escalera o planta bajo el puntero.
+//! muestra la ficha de la persona, sala, puerta, escalera o planta bajo el
+//! puntero. El botón «Ayudas» (o la tecla H) despliega bajo cada tiempo de la
+//! ficha su cálculo completo.
+//!
+//! El botón «Ajustes» (o la tecla A) abre el menú de parámetros (`settings`).
+//! Al aplicarlo se vuelve a simular la réplica con la misma planta y semilla,
+//! se rehacen los fotogramas y los resultados y la reproducción vuelve a
+//! $t = 0$; la cabecera avisa con «parametros modificados» mientras los
+//! parámetros no sean los del documento. No se escribe ningún archivo: el CSV
+//! sigue siendo el de la ejecución inicial.
 //!
 //! `draw_header` indica el instante, el estado de la reproducción y los
 //! recuentos; `draw_controls` y `draw_timeline` (con la marca de $T_95$)
@@ -23,7 +32,9 @@ mod building3d;
 mod camera;
 mod floor_graph;
 mod hover;
+mod settings;
 
+use crate::model::config::Parameters;
 use crate::model::entitys::Location;
 use crate::model::resources::DoorKind;
 use crate::model::system::Building;
@@ -32,6 +43,7 @@ use crate::simulation::{PersonState, Simulation, SimulationFrame};
 use building3d::Geometry;
 use camera::{CameraAnimation, CameraPose, ease};
 use hover::{Hits, Target};
+use settings::SettingsForm;
 use macroquad::prelude::*;
 use std::collections::HashMap;
 
@@ -154,11 +166,9 @@ fn scene_area() -> Rect {
     Rect::new(48.0, 155.0, screen_width() - 96.0, screen_height() - 420.0)
 }
 
-pub async fn run(simulation: &Simulation, result: &SimulationResult, csv_status: &str) {
-    let frames = simulation.frames();
-    let building = simulation.building();
-    let geometry = Geometry::new(building.plan());
-    let interior_doors: HashMap<usize, usize> = building
+/// Puerta de cada conexión global de tipo puerta.
+fn interior_doors(building: &Building) -> HashMap<usize, usize> {
+    building
         .doors()
         .iter()
         .enumerate()
@@ -166,10 +176,19 @@ pub async fn run(simulation: &Simulation, result: &SimulationResult, csv_status:
             DoorKind::Interior { connection } => Some((connection, id)),
             DoorKind::Street(_) => None,
         })
-        .collect();
-    let mut playback = Playback::new(frames.len());
+        .collect()
+}
+
+pub async fn run(mut simulation: Simulation, mut result: SimulationResult, csv_status: String) {
+    let mut geometry = Geometry::new(simulation.building().plan());
+    let mut interior_doors = interior_doors(simulation.building());
+    let mut playback = Playback::new(simulation.frames().len());
     let mut dragging_timeline = false;
     let mut show_results = false;
+    let mut help = false;
+    // Menú de ajustes abierto y si la réplica ya se ha vuelto a simular.
+    let mut settings: Option<SettingsForm> = None;
+    let mut rerun = false;
     let mut views = ViewState {
         view: View::Building,
         focus: None,
@@ -182,14 +201,35 @@ pub async fn run(simulation: &Simulation, result: &SimulationResult, csv_status:
     let mut last_mouse = Vec2::from(mouse_position());
 
     loop {
+        if let Some(form) = &mut settings {
+            clear_background(BLACK);
+            match settings::draw(form, simulation.building().seed()) {
+                settings::Action::Apply => {
+                    if settings::apply(form, &mut simulation, &mut result) {
+                        geometry = Geometry::new(simulation.building().plan());
+                        interior_doors = self::interior_doors(simulation.building());
+                        playback = Playback::new(simulation.frames().len());
+                        rerun = true;
+                        settings = None;
+                    }
+                }
+                settings::Action::Cancel => settings = None,
+                settings::Action::None => {}
+            }
+            next_frame().await;
+            continue;
+        }
         if show_results {
             clear_background(BLACK);
-            if draw_results(result, csv_status) || is_key_pressed(KeyCode::Escape) {
+            if draw_results(&result, &csv_status, rerun) || is_key_pressed(KeyCode::Escape) {
                 show_results = false;
             }
             next_frame().await;
             continue;
         }
+        let frames = simulation.frames();
+        let building = simulation.building();
+        let modified = building.plan().params != Parameters::default();
         if is_key_pressed(KeyCode::Escape) {
             match views.view {
                 View::Floor(_) => views.go(View::Building),
@@ -198,6 +238,10 @@ pub async fn run(simulation: &Simulation, result: &SimulationResult, csv_status:
         }
         playback.advance(get_frame_time());
         handle_keys(&mut playback, &mut views, geometry.floors);
+        if is_key_pressed(KeyCode::H) {
+            help = !help;
+        }
+        let mut open_settings = is_key_pressed(KeyCode::A);
 
         clear_background(BLACK);
         let area = scene_area();
@@ -243,17 +287,15 @@ pub async fn run(simulation: &Simulation, result: &SimulationResult, csv_status:
                 corners[2].x - corners[0].x,
                 corners[2].y - corners[0].y,
             );
-            draw_rectangle_lines(slab.x, slab.y, slab.w, slab.h, 1.5, OUTLINE);
             let title = if floor == 0 { "PLANTA BAJA".to_owned() } else { format!("PLANTA {floor}") };
             draw_text(
-                format!("{title} · {} personas · vista desde arriba", occupancy[floor]),
-                slab.x + 12.0,
-                slab.y + 22.0,
-                16.0,
-                MUTED,
+                format!("{title} · {} personas · plano visto desde arriba", occupancy[floor]),
+                slab.x,
+                slab.y - 10.0,
+                18.0,
+                WHITE,
             );
-            let graph_area = Rect::new(slab.x + 14.0, slab.y + 32.0, slab.w - 28.0, slab.h - 44.0);
-            let layout = floor_graph::graph_layout(building.plan(), graph_area);
+            let layout = floor_graph::plan_layout(building.plan(), slab);
             floor_graph::draw_floor(&scene, floor, &layout, &mut hits);
         } else {
             let opened = views.opened();
@@ -272,8 +314,15 @@ pub async fn run(simulation: &Simulation, result: &SimulationResult, csv_status:
             dragging_timeline = false;
             show_results = true;
         }
+        let help_label = if help { "Ayudas: sí" } else { "Ayudas: no" };
+        if button(help_label, Rect::new(608.0, screen_height() - 151.0, 132.0, 36.0)) {
+            help = !help;
+        }
+        if button("Ajustes", Rect::new(748.0, screen_height() - 151.0, 112.0, 36.0)) {
+            open_settings = true;
+        }
         draw_timeline(&mut playback, &mut dragging_timeline, result.t95);
-        draw_header(frame, frames.last().unwrap().time, &playback, result.t95, views.view);
+        draw_header(frame, frames.last().unwrap().time, &playback, result.t95, views.view, modified);
         if matches!(views.view, View::Floor(_))
             && button("Volver al edificio", Rect::new(screen_width() - 248.0, 62.0, 200.0, 34.0))
         {
@@ -314,7 +363,15 @@ pub async fn run(simulation: &Simulation, result: &SimulationResult, csv_status:
         }
         last_mouse = mouse;
         if let Some((target, zone)) = hovered {
-            draw_hover(&scene, target, zone, &quads, &occupancy, views.view, mouse);
+            draw_hover(&scene, target, zone, &quads, &occupancy, views.view, mouse, help);
+        }
+        if open_settings {
+            // Se descartan las letras pendientes (la «a» que abre el menú).
+            while get_char_pressed().is_some() {}
+            playback.playing = false;
+            dragging_timeline = false;
+            press = None;
+            settings = Some(SettingsForm::new(&building.plan().params));
         }
         next_frame().await;
     }
@@ -376,6 +433,7 @@ fn floor_occupancy(scene: &Scene, floors: usize) -> Vec<usize> {
 }
 
 /// Resalta el elemento bajo el puntero y dibuja su ficha.
+#[allow(clippy::too_many_arguments)]
 fn draw_hover(
     scene: &Scene,
     target: Target,
@@ -384,11 +442,13 @@ fn draw_hover(
     occupancy: &[usize],
     view: View,
     mouse: Vec2,
+    help: bool,
 ) {
     let card = match target {
-        Target::Person(id) => hover::person_lines(scene, id),
-        Target::Door(door) => hover::door_lines(scene, door),
-        Target::Stair(exit) => hover::stair_lines(scene, exit),
+        Target::Person(id) => hover::person_card(scene, id),
+        Target::Door(door) => hover::door_card(scene, door),
+        Target::Room(node) => hover::room_card(scene, node),
+        Target::Stair(exit) => hover::stair_card(scene, exit),
         Target::Floor(floor) => {
             if let Some(quad) = quads.get(floor) {
                 for index in 0..4 {
@@ -396,18 +456,18 @@ fn draw_hover(
                     draw_line(a.x, a.y, b.x, b.y, 2.0, ACCENT);
                 }
             }
-            Some(hover::floor_lines(occupancy[floor], floor, view != View::Building))
+            Some(hover::floor_card(occupancy[floor], floor, view != View::Building))
         }
     };
     if !matches!(target, Target::Floor(_)) {
         draw_rectangle_lines(zone.x - 2.0, zone.y - 2.0, zone.w + 4.0, zone.h + 4.0, 1.5, WHITE);
     }
-    if let Some((title, lines)) = card {
-        hover::draw_tooltip(&title, &lines, mouse);
+    if let Some(card) = card {
+        hover::draw_card(&card, help, mouse);
     }
 }
 
-fn draw_results(result: &SimulationResult, csv_status: &str) -> bool {
+fn draw_results(result: &SimulationResult, csv_status: &str, rerun: bool) -> bool {
     draw_text("RESULTADOS DE EVACUACIÓN", 48.0, 58.0, 32.0, WHITE);
     let show = |value: Option<f64>| value.map_or_else(|| "-".to_owned(), |v| format!("{v:.2}"));
     let lines = [
@@ -463,18 +523,35 @@ fn draw_results(result: &SimulationResult, csv_status: &str) -> bool {
         );
     }
 
+    if rerun {
+        draw_text(
+            "Réplica recalculada con los valores del menú de ajustes; el CSV es el de la ejecución inicial.",
+            48.0,
+            screen_height() - 113.0,
+            18.0,
+            ACCENT,
+        );
+    }
     draw_text(csv_status, 48.0, screen_height() - 89.0, 18.0, MUTED);
     button("Volver", Rect::new(48.0, screen_height() - 62.0, 100.0, 36.0))
 }
 
-fn draw_header(frame: &SimulationFrame, total_time: u64, playback: &Playback, t95: f64, view: View) {
+fn draw_header(frame: &SimulationFrame, total_time: u64, playback: &Playback, t95: f64, view: View, modified: bool) {
     draw_text("EVACUACIÓN", 48.0, 51.0, 32.0, WHITE);
+    if modified {
+        // Aviso: los parámetros no son los del documento.
+        let note = "parametros modificados";
+        let x = 48.0 + measure_text("EVACUACIÓN", None, 32, 1.0).width + 18.0;
+        let width = measure_text(note, None, 18, 1.0).width + 16.0;
+        draw_rectangle(x, 31.0, width, 26.0, ACCENT);
+        draw_text(note, x + 8.0, 50.0, 18.0, BLACK);
+    }
     let legend = match view {
         View::Building => {
             "Losas: plantas (clic o 0-9 para abrir) · escaleras exteriores · amarillo: personas · arrastrar: girar"
         }
         View::Floor(_) => {
-            "Rectángulos: salas · círculos: puertas (número: cola) · líneas: pasos (m) · ESC: volver · ARRIBA/ABAJO: planta"
+            "Plano · amarillo: puertas (número: cola) · punteado: paso abierto · ESC: volver · ARRIBA/ABAJO: planta"
         }
     };
     draw_text(legend, 48.0, 80.0, 18.0, MUTED);
@@ -654,7 +731,7 @@ fn draw_timeline(playback: &mut Playback, dragging: &mut bool, t95: f64) {
     centered_text("T95", t95_x, y - 18.0, 15.0, WHITE);
     draw_rectangle(x + width * progress - 5.0, y - 7.0, 10.0, 14.0, ACCENT);
     draw_text(
-        "ESPACIO: reproducir / pausa     FLECHAS: avanzar / retroceder     R: inicio     FIN: último instante",
+        "ESPACIO: reproducir / pausa     FLECHAS: avanzar / retroceder     R: inicio     FIN: último instante     H: ayudas     A: ajustes",
         48.0,
         screen_height() - 15.0,
         15.0,
@@ -680,6 +757,22 @@ fn button(label: &str, area: Rect) -> bool {
         if hover { ACCENT } else { WHITE },
     );
     hover && is_mouse_button_pressed(MouseButton::Left)
+}
+
+/// Recorta un texto con «...» para que quepa en `width` píxeles.
+fn fit_text(text: &str, width: f32, size: f32) -> String {
+    if measure_text(text, None, size as u16, 1.0).width <= width {
+        return text.to_owned();
+    }
+    let mut chars: Vec<char> = text.chars().collect();
+    while !chars.is_empty() {
+        chars.pop();
+        let candidate: String = chars.iter().collect::<String>() + "...";
+        if measure_text(&candidate, None, size as u16, 1.0).width <= width {
+            return candidate;
+        }
+    }
+    String::new()
 }
 
 fn centered_text(text: &str, x: f32, y: f32, size: f32, color: Color) {

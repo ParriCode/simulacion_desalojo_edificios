@@ -137,7 +137,7 @@ fn main() {
     if let Some(simulation) = first {
         let result = results.swap_remove(0);
         macroquad::Window::from_config(window_conf(), async move {
-            interface::run(&simulation, &result, &csv_status).await;
+            interface::run(simulation, result, csv_status).await;
         });
     }
 }
