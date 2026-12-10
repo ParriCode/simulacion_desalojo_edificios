@@ -33,7 +33,7 @@
 #let gris = rgb("#555555")
 
 // Parte III: cita con lo que decía antes y línea «Afecta a» con enlaces
-#let antes(body) = quote(block: true, attribution: [modelado inicial], body)
+#let antes(de: [modelado inicial], body) = quote(block: true, attribution: de, body)
 #show quote.where(block: true): it => block(
   width: 100%,
   inset: (left: 1em, y: 0.2em),
@@ -180,8 +180,8 @@ Se ha elegido un enfoque *orientado a procesos*: se describe el recorrido de una
 
 + En $t = 0$ suena la alarma. Todas las personas están en su puesto, en una habitación de su planta elegida de forma uniforme.
 + Cada persona espera un retardo antes de moverse, sorteado de una Gamma de media 101 s (ver #D(5)). En ese retardo van incluidas las acciones previas (coger sus cosas, llamar por teléfono, apagar el ordenador…), que no se modelan por separado (ver #D(4)).
-+ Terminado el retardo, elige salida: la principal con probabilidad $p_"princ"$ (función logística de la distancia relativa a ambas salidas) y la de emergencia con el resto (ver #D(10)).
-+ Recorre el camino más corto hasta la entrada de la escalera de la salida elegida, nodo a nodo. En cada nodo su velocidad baja si hay mucha densidad de gente. Cada puerta del camino es un canal de la sala que deja: si está ocupada espera su turno (FIFO) y la cruza en un tiempo $s$ que depende de su ancho.
++ Su salida queda elegida desde $t = 0$: la principal con probabilidad $p_"princ"$ (función logística de la distancia relativa a ambas salidas) y la de emergencia con el resto (ver #D(10)), y con ella el camino que seguirá y, por tanto, la primera puerta que cruzará. Terminado el retardo, se pone en marcha. Como las distancias del grafo no cambian durante la evacuación, decidir en $t = 0$ o al acabar el retardo es estadísticamente equivalente.
++ Recorre el camino más corto hasta la escalera de la salida elegida, nodo a nodo. Dentro de cada nodo anda en línea recta: del centro de su habitación a la primera puerta, de la puerta por la que entra a la siguiente y, en el rellano, de la puerta al centro, donde empieza la escalera. En cada nodo su velocidad baja si hay mucha densidad de gente. Cada puerta del camino es un canal de la sala que deja: si está ocupada espera su turno (FIFO) junto a ella y la cruza en un tiempo $s$ que depende de su ancho.
 + Baja las escaleras hasta la planta baja a una velocidad Normal truncada, observada en los simulacros. No se modelan choques ni adelantamientos.
 + Llega a la puerta de su salida. Si está ocupada se pone en la cola de esa puerta (FIFO). Cruzar la puerta ocupa a la persona un tiempo constante $s = 1 / ("1,03" dot W)$; las dos puertas se comportan igual.
 + Al cruzar la puerta, la persona abandona el sistema y se anota su tiempo de salida.
@@ -197,10 +197,10 @@ Podemos describir el modelo de la siguiente manera:
     table.header([*Elemento*], [*Categoría*], [*Descripción y parámetros*]),
     [Alarma], [Origen de entidades], [Crea las $N_f dot N_p$ entidades _Persona_ en $t = 0$ (llegada simultánea) y las reparte uniformemente por las habitaciones de cada planta (#dd(3)).],
     [Habitación / pasillo], [Zona del sistema], [Nodo del grafo de la planta, con área $A$. Su densidad es $D$ = personas en el nodo / $A$ (#dd(2)).],
-    [Conexión (puerta o paso)], [Camino], [Un paso tiene longitud $L$ en metros y no tiene capacidad. Una puerta mide 0 m y es un canal de servicio de la sala que se deja, con tiempo $s = 1 / ("1,03" dot W)$ (#dd(2, 12)).],
+    [Conexión (puerta o paso)], [Camino], [Une dos salas con pared común y está en el centro del tramo de pared que comparten. Una puerta es un canal de servicio de la sala que se deja, con tiempo $s = 1 / ("1,03" dot W)$. Un paso es una abertura sin capacidad que se cruza al momento, más un largo extra opcional (0 m por defecto) (#dd(2, 12)).],
     [Reacción], [Retardo sin cola (capacidad $infinity$)], [Retardo $R tilde "Gamma"(k, theta)$ con $k = "2,3"$ y media $101$ s. No hay cola: todas las personas reaccionan a la vez (#dd(4, 5, 6)).],
     [Elección de salida], [Punto de decisión aleatorio], [Bernoulli con $p_"princ"$ logística en $R = d_E / d_P$ (#dd(10)).],
-    [Caminata por planta], [Desplazamiento], [Camino más corto. Velocidad $"1,4"(1 - "0,266" D)$ si $D > "0,54"$ pers/m², y $"1,2"$ m/s si no (#dd(7, 8)).],
+    [Caminata por planta], [Desplazamiento], [Camino más corto sobre los puntos de conexión. Dentro de cada nodo, un tramo recto (centro de la habitación $->$ puerta, puerta $->$ puerta, puerta $->$ centro del rellano) a la velocidad del nodo en que se anda: $"1,4"(1 - "0,266" D)$ si $D > "0,54"$ pers/m², y $"1,2"$ m/s si no (#dd(7, 8)).],
     [Escalera principal / de emergencia], [Desplazamiento], [Tiempo $= (f dot ell) / v$, con $f$ las plantas a bajar y $ell$ la longitud de escalera por planta. $v$ Normal(0,44; 0,19) truncada en $["0,07"; "1,7"]$ m/s (#dd(9)).],
     [Puerta principal / de emergencia], [Recurso con cola FIFO], [Tiempo de proceso constante $s = 1 / ("1,03" dot W)$, igual en las dos puertas (#dd(12)). Donde $W$ puede ser el ancho de la puerta principal, de emergencia  o del resto.],
     [Exterior], [Salida del sistema], [Recibe a las personas y registra $t_"sal,i"$.],
@@ -209,7 +209,7 @@ Podemos describir el modelo de la siguiente manera:
 ) <tab-elementos>
 
 
-*Entidad.* Existe un único tipo, *Persona*, con los atributos: identificador, planta $f$, habitación inicial, retardo $R_i$, salida elegida, ruta (lista de conexiones), distancias $d_P$ y $d_E$ a las dos salidas, tiempo de escalera $t_"esc,i"$, instante de llegada a la puerta $t_"ll,i"$ e instante de salida $t_"sal,i"$.
+*Entidad.* Existe un único tipo, *Persona*, con los atributos: identificador, planta $f$, habitación inicial, retardo $R_i$, salida elegida, probabilidad $p_"princ"$ con que se sorteó, ruta (lista de conexiones), distancias $d_P$ y $d_E$ a las dos salidas, tiempo de escalera $t_"esc,i"$, instante de llegada a la puerta $t_"ll,i"$ e instante de salida $t_"sal,i"$. Todos salvo los dos últimos quedan fijados en el Inicio de la simulación.
 
 *Recursos.* Cada habitación o pasillo es un servidor con tantos canales como puertas tiene: puede haber tanta gente cruzando a la vez como puertas, aunque no tienen por qué usarse todas, porque cada persona sale por la puerta que marca su camino más corto (puede que solo se use una de tres). Cada canal atiende a una persona a la vez con tiempo $s = 1 / ("1,03" dot W)$, así que el ancho de las puertas fija la frecuencia de salida de la sala (#D(12)). Las puertas a la calle, principal y de emergencia, son los canales de salida del edificio. La escalera no es un recurso: no tiene cola y su tiempo se calcula directamente (#D(9)).
 
@@ -227,7 +227,7 @@ Podemos describir el modelo de la siguiente manera:
     [Entrada], [- $N_f$, $N_p$,
       - altura $h$,
       - ancho de puerta $W$ (0,8 m por defecto),
-      - grafo de la planta tipo (áreas $A$, longitudes $L$ y anchos $W$),
+      - planta tipo: rectángulo de cada sala (área $A$ y centro), conexiones entre salas con pared común (de ella sale su punto), anchos $W$ de las puertas y largo extra opcional de los pasos,
       - semilla y número de réplicas], [Los fija el usuario en `edificio.toml`],
     [Parámetros], [
       - longitud de escalera por planta $ell = h/(N_f-1)$,
@@ -262,7 +262,7 @@ La salida principal del estudio es $T_95$ de cada réplica; las demás se recoge
 
 == Sucesos y flujo de datos <sec-sucesos>
 
-*Tabla de sucesos.* Hay siete tipos de sucesos. Los planificados ocurren en un instante calculado de antemano; los condicionales dependen del estado del sistema.
+*Tabla de sucesos.* Hay ocho tipos de sucesos. Los planificados ocurren en un instante calculado de antemano; los condicionales dependen del estado del sistema.
 
 #figure(
   table(
@@ -271,11 +271,13 @@ La salida principal del estudio es $T_95$ de cada réplica; las demás se recoge
     align: left + horizon,
     table.header([*Suceso*], [*Tipo*], [*Condición de activación*], [*Acciones (datos que lee y escribe)*]),
     [Inicio de la simulación], [Planificado], [Reloj $= 0$.],
-    [Crea las $N_f dot N_p$ personas, las coloca en sus habitaciones (cuentan para la densidad) y sortea el retardo $R_i$ de cada una. Pone a cero contadores y colas, y deja cada puerta libre.],
+    [Crea las $N_f dot N_p$ personas, las coloca en sus habitaciones (cuentan para la densidad) y sortea el retardo $R_i$ de cada una. Para cada persona lee por Dijkstra $d_P$ y $d_E$ (lee los centros y los puntos de conexión de la planta), obtiene $R$ y $p_"princ"$, sortea la salida y escribe salida elegida, $p_"princ"$, ruta (con ella, su primera puerta) y tiempo de bajada de escalera $t_"esc,i"$. Programa un Fin de reacción por persona. Pone a cero contadores y colas, y deja cada puerta libre.],
     [Fin de reacción], [Planificado], [Reloj $= R_i$ de la persona $i$.],
-    [Calcula por Dijkstra la distancia a cada salida y la ruta (lee el grafo), obtiene $R$ y $p_"princ"$ y sortea la salida. Escribe salida elegida, ruta y tiempo de bajada de escalera $t_"esc,i"$. Después actúa como una Llegada a nodo en su habitación: entra en la cola de la primera puerta de su ruta o empieza el primer paso.],
-    [Llegada a nodo], [Planificado], [Reloj $=$ instante en que $i$ llega al siguiente nodo de su ruta.],
-    [Actualiza el número de personas del nodo que deja y del que ocupa (da la densidad $D$). Si el nodo es el rellano de su escalera, deja el nodo y programa la Llegada a la puerta de la calle en reloj $+ t_"esc,i"$. Si la siguiente conexión es una puerta, entra en su cola (y la cruza si está libre). Si es un paso, lee el área $A$ del nodo y la longitud $L$, calcula $v(D)$ y programa la siguiente Llegada a nodo en reloj $+ L / v$.],
+    [No decide nada: la persona se pone en marcha. Lee el área $A$ y el número de personas de su habitación, calcula $v(D)$ y empieza el primer tramo, del centro de la habitación al punto de la primera conexión de su ruta (distancia $d$): programa el Fin de tramo en reloj $+ d / v$.],
+    [Fin de tramo], [Planificado], [Reloj $=$ instante en que $i$ termina el tramo recto que anda dentro de su nodo.],
+    [Si está en el centro del rellano de su escalera, deja el nodo y programa la Llegada a la puerta de la calle en reloj $+ t_"esc,i"$. Si está ante una puerta, entra en su cola (y la cruza si está libre). Si está ante un paso, lo cruza al momento: programa la Llegada a nodo en reloj $+ "largo" / v(D)$ (en el mismo instante si no tiene largo).],
+    [Llegada a nodo], [Planificado], [Reloj $=$ instante en que $i$ llega al punto de entrada del siguiente nodo de su ruta (tras cruzar una puerta o un paso).],
+    [Actualiza el número de personas del nodo que deja y del que ocupa (da la densidad $D$): una persona cuenta en un nodo mientras lo recorre y mientras espera o cruza su puerta. Lee el área $A$ del nodo nuevo, calcula $v(D)$ y empieza el siguiente tramo recto, del punto de entrada al de la siguiente conexión o, en el rellano, a su centro (distancia $d$): programa el Fin de tramo en reloj $+ d / v$.],
     [Llegada a la puerta de la calle], [Planificado], [Reloj $=$ fin de la bajada por la escalera.],
     [Escribe el instante de llegada $t_"ll,i"$. Si la puerta está libre y la cola vacía, empieza a cruzarla; si no, añade a $i$ al final de la cola y actualiza el máximo de cola.],
     [Fin de cruce de puerta], [Planificado], [Reloj $=$ inicio del cruce $+ s$, con $s = 1 / ("1,03" dot W)$.],
@@ -295,9 +297,9 @@ $ s = 1 / ("1,03" dot W) $
 con $W$ el ancho de esa puerta (0,8 m por defecto, es decir $s approx "1,21"$ s). De dónde sale el 1,03 y qué alternativas hay: #dd(12).
 
 
-*Implementación del grafo de evacuación.* El edificio se lee de `edificio.toml`. Se describe una planta tipo que se repite en las $N_f$ plantas. Cada sala es un rectángulo (posición, ancho y fondo) y de él salen su área $A$ y su dibujo. Cada conexión es una puerta (0 m, con ancho $W$; si se omite se usa el ancho del resto) o un paso (longitud $L$). Dos salas especiales son los rellanos de la escalera principal y de la de emergencia, y en la planta baja comunican con su puerta a la calle. Al leer el archivo se comprueba que toda habitación llega a alguna escalera.
+*Implementación del grafo de evacuación.* El edificio se lee de `edificio.toml`. Se describe una planta tipo que se repite en las $N_f$ plantas. Cada sala es un rectángulo (posición, ancho y fondo) y de él salen su área $A$, su centro y su dibujo. Cada conexión une dos salas que comparten pared, y su punto es el centro del tramo de pared común: es el mismo punto donde la interfaz dibuja la puerta. Si dos salas conectadas no comparten un tramo de pared de largo positivo, el archivo se rechaza con un error. Una conexión es una puerta (con ancho $W$; si se omite se usa el ancho del resto) o un paso, una abertura que puede llevar un largo extra (0 m por defecto). Dos salas especiales son los rellanos de la escalera principal y de la de emergencia, y en la planta baja comunican con su puerta a la calle. Al leer el archivo se comprueba que toda habitación llega a alguna escalera.
 
-Con Dijkstra por longitudes $L$ desde cada rellano se obtienen $d_P$ y $d_E$ para cada nodo, y la ruta fija de cada persona es el camino más corto hasta la escalera que sortea (#D(7)). Los sucesos se guardan en una lista ordenada por instante; a igual instante se respeta el orden en que se programaron. Cada réplica usa su propia semilla (la base más el número de réplica), así que una misma semilla reproduce la misma réplica. La velocidad en escalera se sortea siempre, aunque la persona esté en la planta baja (allí $t_"esc" = 0$), para que el consumo de números aleatorios no dependa de la planta. Para que la recta de velocidad de #D(8) no llegue a 0 con densidades muy altas, la velocidad en planta tiene un mínimo de 0,1 m/s.
+Dentro de una sala se anda en línea recta, porque los rectángulos son convexos. Dijkstra trabaja sobre los puntos de conexión, cada uno visto desde sus dos salas: las aristas son la recta entre dos puntos de una misma sala y el cruce de la conexión (0 m en una puerta, el largo en un paso). El origen es el centro de la habitación y el destino, el centro del rellano. Así se obtienen $d_P$ y $d_E$ para cada habitación, y la ruta fija de cada persona es el camino más corto hasta la escalera que sortea (#D(7)); la suma de sus tramos es esa misma distancia. Todo esto se decide en el Inicio de la simulación, no al acabar el retardo: la geometría de la planta no cambia durante la réplica, así que el resultado es estadísticamente equivalente y desde $t = 0$ se conoce la salida y la primera puerta de cada persona. Los números aleatorios se consumen siempre en el mismo orden, planta a planta y persona a persona: habitación, retardo, un uniforme para la salida (solo si las dos escaleras son accesibles) y velocidad en escalera; los sucesos posteriores no consumen azar. Los sucesos se guardan en una lista ordenada por instante; a igual instante se respeta el orden en que se programaron. Cada réplica usa su propia semilla (la base más el número de réplica), así que una misma semilla reproduce la misma réplica. La velocidad en escalera se sortea siempre, aunque la persona esté en la planta baja (allí $t_"esc" = 0$), para que el consumo de números aleatorios no dependa de la planta. Para que la recta de velocidad de #D(8) no llegue a 0 con densidades muy altas, la velocidad en planta tiene un mínimo de 0,1 m/s.
 
 La réplica termina cuando sale la última persona, y al salir la número $ceil("0,95" dot N)$ se anota $T_95$. La visualización toma una instantánea del estado cada segundo y marca $T_95$ en la línea de tiempo. El panel de resultados y el CSV presentan, por réplica y en media, $T_95$, $T_100$, los tiempos medios de evacuación, reacción y espera, y por cada puerta a la calle los evacuados, su porcentaje, la espera media y máxima, la cola máxima y el flujo medio. Para cada escalera dan cuántas personas la bajan y cada cuántos segundos sale una.
 
@@ -375,9 +377,9 @@ En esta parte se justifica *por qué* el modelo es como es. Cada decisión tiene
       [H], [—],
       [Hipótesis nuestras. $W = "0,8"$ m está dentro de lo medido: las puertas de 0,7 a 2,0 m dieron flujos parecidos#vtt[sec. 4.5, p. 25]. Para las escaleras cada tramo mide $ell = h/(N-1)$, porque consideramos que la escalera empieza desde el suelo de la planta más alta hasta el  suelo del bajo.],
 
-      [#dec(2)], [*Estructura de la planta.* Cada planta es un grafo. Nodo: habitación o pasillo, con área $A$. Conexión: paso, con longitud $L$ en metros, o puerta, de 0 m y con ancho $W$. Cada sala es un servidor con un canal por puerta (#dd(12)).],
+      [#dec(2)], [*Estructura de la planta.* Cada planta es un grafo. Nodo: habitación o pasillo, un rectángulo con área $A$ y centro. Conexión: puerta, con ancho $W$, o paso, con un largo extra opcional (0 m por defecto), entre dos salas con pared común; está en el centro del tramo de pared que comparten. Dentro de un nodo se anda en línea recta entre su centro y los puntos de conexión. Cada sala es un servidor con un canal por puerta (#dd(12)).],
       [H], [Apoyo: NIST#nist[p. 118, figura 31]],
-      [Hipótesis de diseño: no hay planos públicos con resultados de evacuación, y el propio NIST valida su simulación sin geometría interior. El grafo es lo mínimo que permite calcular caminos y densidad por zona.],
+      [Hipótesis de diseño: no hay planos públicos con resultados de evacuación, y el propio NIST valida su simulación sin geometría interior. El grafo es lo mínimo que permite calcular caminos y densidad por zona. La recta dentro de cada sala ignora muebles y obstáculos, y la puerta se coloca siempre en el centro de la pared común. Cambió respecto a una versión anterior: Parte III.],
 
       [#dec(3)], [*Reparto inicial.* Las personas aparecen solo en habitaciones, con $P = 1 / N_h$ en cada una ($N_h$ = habitaciones de la planta).],
       [H], [Tema 3, diap. 20 (uniforme discreta)],
@@ -397,7 +399,7 @@ En esta parte se justifica *por qué* el modelo es como es. Cada decisión tiene
       [Salía de Galea (0,97 min por tarea de acción, y 1,56 min por tarea de información, que no separábamos), con muestras de 11, 6 y 2 personas y tiempos que no crecen linealmente con el número de acciones (1,8; 2,9; 4,0; 4,0 min). Además, el retardo de #dd(5) ya incluye las acciones.],
 
       table.cell(colspan: 5, fill: luma(235))[*Movimiento*],
-      [#dec(7)], [*Camino por la planta.* El más corto (Dijkstra) hasta la salida elegida; su longitud es la suma de las longitudes de las conexiones.],
+      [#dec(7)], [*Camino por la planta.* El más corto (Dijkstra sobre los puntos de conexión) desde el centro de la habitación hasta el centro del rellano de la salida elegida; su longitud es la suma de los tramos rectos dentro de cada nodo (centro $->$ puerta, puerta $->$ puerta, puerta $->$ centro del rellano) más el largo de los pasos.],
       [H], [Sagun#sagun[sec. 4.2, pp. 454-455]],
       [Es la opción más simple y la de por defecto: se probarán otras. Nos apoyamos en que la multitud, las señales y los obstáculos no resultaron significativos. Límite: oficinas de una o dos plantas con ocupantes que conocían el edificio.],
 
@@ -480,6 +482,7 @@ Como los $ln R$ son simétricos respecto a 0, la pendiente es $b = (y_3 - y_1) /
 - La constante 1,4 m/s de la velocidad en planta está pendiente de verificar en el SFPE Handbook (#dd(8)).
 - No se modelan las rachas de salida por la puerta (Hawkes) (#dd(17)).
 - La estructura de la planta como grafo es una hipótesis de diseño sin planos reales con resultados con los que contrastarla (#dd(2)).
+- Dentro de cada sala se anda en línea recta, sin muebles ni obstáculos, y cada puerta está en el centro de la pared común de sus dos salas (#dd(2, 7)).
 
 
 
@@ -530,6 +533,13 @@ El comportamiento en grupo se observa en los estudios, pero seguimos sin datos p
 #antes[Atributos: posición $(x, y)$, distancia $d_i$, velocidad en planta $v_i$, nº de acciones previas $K$. Estado: personas moviéndose en cada planta, historia de salidas de cada puerta. Condiciones iniciales: historias de salida vacías.]
 *Qué nos hizo cambiar.* No es un cambio nuevo, sino la suma de los anteriores: ya no hay posición $(x, y)$ ni un $v_i$ único, el estado cuenta personas por nodo, desaparece la historia de salidas y también el número de acciones previas $K$. Se añaden además las filas de habitación/pasillo y conexión a la tabla de elementos.
 #afecta([@sec-modelo], [@tab-elementos], [@tab-variables], [@sec-condiciones])
+
+== Cruzar una sala cuesta su recorrido real <cambio-distancias>
+#antes(de: [versión anterior del documento])[Conexión: paso, con longitud $L$ en metros, o puerta, de 0 m y con ancho $W$.]
+#antes(de: [versión anterior del documento])[Camino por la planta: el más corto (Dijkstra) hasta la salida elegida; su longitud es la suma de las longitudes de las conexiones.]
+#antes(de: [versión anterior del documento])[Llegada a nodo: si la siguiente conexión es una puerta, entra en su cola (y la cruza si está libre). Si es un paso, lee el área $A$ del nodo y la longitud $L$, calcula $v(D)$ y programa la siguiente Llegada a nodo en reloj $+ L / v$.]
+*Qué nos hizo cambiar.* Al ver la evacuación dibujada sobre el plano nos preguntamos si las habitaciones no tenían un área que recorrer: en el modelo, cruzar una sala no costaba tiempo. Solo se andaba en los pasos; una puerta medía 0 m, así que salir de un despacho de 6 × 6 m o atravesar un nodo entero era instantáneo y la sala solo servía para calcular la densidad. Peor aún, la sala de reuniones del edificio de ejemplo tenía dos puertas de 0 m, una a cada tramo del pasillo, y se convertía en un atajo gratis entre esos dos tramos: Dijkstra prefería atravesarla antes que recorrer el paso de 8 m que los unía. Por eso la distancia pasa a medirse sobre el plano: cada conexión está en el centro de la pared común de sus dos salas, dentro de cada nodo se anda en línea recta (del centro de la habitación a la puerta, de puerta a puerta y de la puerta al centro del rellano) a la velocidad $v(D)$ de ese nodo, y Dijkstra trabaja sobre esos puntos. Así la sala de reuniones cuesta su recorrido real, el pasillo puede ser un único nodo y el paso queda como una abertura con un largo extra opcional. Con ello hay un suceso nuevo, el Fin de tramo, y la Llegada a nodo pasa a ser llegar al punto de entrada del nodo siguiente.
+#afecta(dd(2, 7), [@tab-elementos], [@tab-variables], [@tab-sucesos], [@sec-sucesos])
 
 == Pregunta principal y experimentos <cambio-experimentos>
 #antes[¿Cuánto cambia el tiempo si todos usan la salida principal (frente al reparto 70/30)?]
