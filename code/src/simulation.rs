@@ -4,7 +4,10 @@
 //! observa cada segundo entero para que la interfaz pueda reproducirlo.
 //! `Simulation::new` captura el estado en $t = 0$. `step` pide al edificio que
 //! procese los sucesos hasta el siguiente segundo y guarda un fotograma con la
-//! `Location` de cada persona, ordenadas por identificador. `run` repite hasta
+//! `Location` de cada persona, ordenadas por identificador, junto con la
+//! siguiente conexión de su ruta (`next_step`) y la espera acumulada en colas
+//! hasta ese instante, y las personas atendidas por cada puerta. Así la
+//! interfaz puede explicar las decisiones de cada persona en cada fotograma. `run` repite hasta
 //! que han salido todas (100 %), aunque $T_95$ ya se haya alcanzado antes.
 //!
 //! `run_headless` ejecuta una réplica sin fotogramas, para las réplicas que
@@ -19,6 +22,10 @@ use crate::model::system::Building;
 pub struct PersonState {
     pub id: u32,
     pub location: Location,
+    /// Índice en su ruta de la siguiente conexión que tomará.
+    pub next_step: usize,
+    /// Espera en colas acumulada hasta el fotograma, incluida la cola actual (s).
+    pub queue_wait: f64,
 }
 
 /// Estado del edificio en un segundo entero.
@@ -28,6 +35,8 @@ pub struct SimulationFrame {
     pub time: u64,
     /// Personas ordenadas por identificador.
     pub people: Vec<PersonState>,
+    /// Personas que ha atendido cada puerta hasta el fotograma.
+    pub door_served: Vec<usize>,
 }
 
 impl SimulationFrame {
@@ -35,9 +44,21 @@ impl SimulationFrame {
         let people = building
             .people()
             .iter()
-            .map(|person| PersonState { id: person.id, location: person.location })
+            .map(|person| {
+                let waiting = match person.location {
+                    Location::DoorQueue { .. } => (time as f64 - person.queued_at).max(0.0),
+                    _ => 0.0,
+                };
+                PersonState {
+                    id: person.id,
+                    location: person.location,
+                    next_step: person.next_step,
+                    queue_wait: person.queue_wait + waiting,
+                }
+            })
             .collect();
-        Self { time, people }
+        let door_served = building.doors().iter().map(|door| door.stats.served).collect();
+        Self { time, people, door_served }
     }
 }
 
@@ -109,6 +130,30 @@ mod tests {
         assert!(frames.last().unwrap().people.iter().all(|p| p.location == Location::Outside));
         assert!(frames.windows(2).all(|pair| pair[1].time == pair[0].time + 1));
         assert!(!simulation.step());
+    }
+
+    #[test]
+    fn frames_capture_route_progress_waits_and_served_doors() {
+        let mut simulation = Simulation::new(Building::new(example(), 7));
+        simulation.run();
+        let frames = simulation.frames();
+        let people = simulation.building().people();
+        let doors = simulation.building().doors();
+        for pair in frames.windows(2) {
+            for (before, after) in pair[0].people.iter().zip(&pair[1].people) {
+                assert!(after.next_step >= before.next_step);
+                assert!(after.queue_wait >= before.queue_wait - 1e-9);
+            }
+            assert!(pair[0].door_served.iter().zip(&pair[1].door_served).all(|(a, b)| b >= a));
+        }
+        let last = frames.last().unwrap();
+        for (state, person) in last.people.iter().zip(people) {
+            assert_eq!(state.next_step, person.route.len());
+            assert!((state.queue_wait - person.queue_wait).abs() < 1e-9);
+        }
+        let served: Vec<_> = doors.iter().map(|door| door.stats.served).collect();
+        assert_eq!(last.door_served, served);
+        assert!(frames[0].door_served.iter().all(|&count| count == 0));
     }
 
     #[test]

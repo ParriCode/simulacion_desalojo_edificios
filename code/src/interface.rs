@@ -1,42 +1,46 @@
-//! # Reproducción, dibujo de las plantas y resultados
+//! # Reproducción, edificio en 3D, grafo de cada planta y resultados
 //!
-//! `run` contiene el bucle de Macroquad. Lee el teclado y el ratón, dibuja el
-//! fotograma seleccionado y permite alternar entre las plantas y el resumen.
-//! Trabaja sobre el historial ya calculado de la réplica 0. `Playback::new`
-//! establece los límites de la reproducción. `seek` mueve el cursor y pausa,
-//! `toggle` cambia entre reproducción y pausa, y `advance` transforma el tiempo
-//! real transcurrido en avances del historial según la velocidad elegida.
+//! `run` contiene el bucle de Macroquad sobre el historial ya calculado de la
+//! réplica 0. `Playback` gobierna la reproducción: `seek` mueve el cursor y
+//! pausa, `toggle` alterna reproducción y pausa, y `advance` convierte el
+//! tiempo real en fotogramas según la velocidad elegida.
 //!
-//! `floor_layout` reparte el área en un panel por planta (la más alta arriba) y
-//! escala en cada uno las salas de la planta tipo con sus `x`, `y`, `ancho` y
-//! `fondo`. `draw_floors` dibuja las salas con las personas que cuentan en cada
-//! nodo, los pasos como líneas, las puertas como círculos (rellenos mientras
-//! alguien las cruza, con el tamaño de su cola) y las puertas a la calle junto
-//! a las escaleras de la planta baja. Quien recorre un paso se dibuja
-//! interpolado entre los dos nodos, y quien baja una escalera, en el rellano de
-//! la planta por la que va.
+//! Hay dos vistas. La del edificio (`building3d`) muestra en isométrico
+//! ortográfico una caja con una losa por planta, las escaleras exteriores con
+//! quienes bajan por ellas y las puertas a la calle; se gira arrastrando el
+//! ratón. Al hacer clic en una planta (o pulsar su número) la cámara se anima
+//! (`camera`) hasta verla desde arriba y se dibuja su grafo (`floor_graph`) con
+//! el aspecto de columnas por número de conexiones hasta la escalera. ESC o
+//! «Volver al edificio» deshacen la animación. En las dos vistas, `hover`
+//! muestra la ficha de la persona, puerta, escalera o planta bajo el puntero.
 //!
-//! `draw_header` indica el instante, el estado de la reproducción, los
-//! recuentos y si ya se ha alcanzado $T_95$. `draw_controls` gestiona los
-//! botones, y `draw_timeline` permite buscar instantes arrastrando el cursor y
-//! marca $T_95$. `draw_results` presenta las métricas de la réplica, las de
-//! cada puerta a la calle y escalera, y el estado de la exportación.
-//!
-//! Las pruebas comprueban que las salas quedan dentro de su panel y que los
-//! controles respetan los límites del historial.
+//! `draw_header` indica el instante, el estado de la reproducción y los
+//! recuentos; `draw_controls` y `draw_timeline` (con la marca de $T_95$)
+//! permiten navegar; `draw_outside` reúne a los evacuados y `draw_results`
+//! presenta las métricas de la réplica.
 
-use crate::model::config::{ConnectionKind, FloorPlan, NodeKind};
-use crate::model::entitys::{ExitKind, Location};
+mod building3d;
+mod camera;
+mod floor_graph;
+mod hover;
+
+use crate::model::entitys::Location;
 use crate::model::resources::DoorKind;
 use crate::model::system::Building;
 use crate::result::SimulationResult;
 use crate::simulation::{PersonState, Simulation, SimulationFrame};
+use building3d::Geometry;
+use camera::{CameraAnimation, CameraPose, ease};
+use hover::{Hits, Target};
 use macroquad::prelude::*;
+use std::collections::HashMap;
 
 const OUTLINE: Color = Color::new(0.36, 0.38, 0.40, 1.0);
 const MUTED: Color = Color::new(0.60, 0.62, 0.64, 1.0);
 const ACCENT: Color = Color::new(1.0, 0.84, 0.15, 1.0);
 const SPEEDS: [f32; 4] = [0.5, 1.0, 2.0, 4.0];
+/// Giro inicial de la vista isométrica (rad).
+const START_YAW: f32 = 0.38;
 
 /// Estado de la reproducción del historial ya calculado.
 struct Playback {
@@ -95,11 +99,87 @@ impl Playback {
     }
 }
 
+/// Lo que necesitan las vistas para dibujar un fotograma.
+struct Scene<'a> {
+    building: &'a Building,
+    frame: &'a SimulationFrame,
+    /// Instante para interpolar los movimientos (fotograma más la fracción reproducida).
+    time: f64,
+    /// Puerta de cada conexión global de tipo puerta.
+    interior_doors: &'a HashMap<usize, usize>,
+}
+
+/// Vista activa.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum View {
+    Building,
+    Floor(usize),
+}
+
+/// Vista, cámara y animación entre vistas.
+struct ViewState {
+    view: View,
+    /// Planta abierta o que se está cerrando, para desvanecer las de encima.
+    focus: Option<usize>,
+    animation: Option<CameraAnimation>,
+    yaw: f32,
+    pose: CameraPose,
+}
+
+impl ViewState {
+    fn go(&mut self, view: View) {
+        if view == self.view {
+            return;
+        }
+        if let View::Floor(floor) = view {
+            self.focus = Some(floor);
+        }
+        self.view = view;
+        self.animation = Some(CameraAnimation::new(self.pose));
+    }
+
+    /// Planta enfocada y cuánto se ha desvanecido lo de encima (0 a 1).
+    fn opened(&self) -> Option<(usize, f32)> {
+        let floor = self.focus?;
+        let progress = self.animation.map_or(1.0, |a| ease(a.progress()));
+        match self.view {
+            View::Floor(_) => Some((floor, progress)),
+            View::Building if self.animation.is_some() => Some((floor, 1.0 - progress)),
+            View::Building => None,
+        }
+    }
+}
+
+fn scene_area() -> Rect {
+    Rect::new(48.0, 155.0, screen_width() - 96.0, screen_height() - 420.0)
+}
+
 pub async fn run(simulation: &Simulation, result: &SimulationResult, csv_status: &str) {
     let frames = simulation.frames();
+    let building = simulation.building();
+    let geometry = Geometry::new(building.plan());
+    let interior_doors: HashMap<usize, usize> = building
+        .doors()
+        .iter()
+        .enumerate()
+        .filter_map(|(id, door)| match door.kind {
+            DoorKind::Interior { connection } => Some((connection, id)),
+            DoorKind::Street(_) => None,
+        })
+        .collect();
     let mut playback = Playback::new(frames.len());
     let mut dragging_timeline = false;
     let mut show_results = false;
+    let mut views = ViewState {
+        view: View::Building,
+        focus: None,
+        animation: None,
+        yaw: START_YAW,
+        pose: geometry.overview_pose(scene_area(), START_YAW),
+    };
+    // Pulsación del ratón en la escena: punto inicial y si ya es un giro.
+    let mut press: Option<(Vec2, bool)> = None;
+    let mut last_mouse = Vec2::from(mouse_position());
 
     loop {
         if show_results {
@@ -111,44 +191,219 @@ pub async fn run(simulation: &Simulation, result: &SimulationResult, csv_status:
             continue;
         }
         if is_key_pressed(KeyCode::Escape) {
-            break;
+            match views.view {
+                View::Floor(_) => views.go(View::Building),
+                View::Building => break,
+            }
         }
         playback.advance(get_frame_time());
-        if is_key_pressed(KeyCode::Space) {
-            playback.toggle();
-        }
-        if is_key_pressed(KeyCode::Left) {
-            playback.seek(playback.frame.saturating_sub(1));
-        }
-        if is_key_pressed(KeyCode::Right) {
-            playback.seek(playback.frame.saturating_add(1));
-        }
-        if is_key_pressed(KeyCode::R) || is_key_pressed(KeyCode::Home) {
-            playback.seek(0);
-        }
-        if is_key_pressed(KeyCode::End) {
-            playback.seek(playback.last_frame);
-        }
+        handle_keys(&mut playback, &mut views, geometry.floors);
 
         clear_background(BLACK);
+        let area = scene_area();
+        let frame = &frames[playback.frame];
+        let fraction = if playback.playing { playback.accumulator as f64 } else { 0.0 };
+        let scene = Scene {
+            building,
+            frame,
+            time: frame.time as f64 + fraction,
+            interior_doors: &interior_doors,
+        };
+
+        // Cámara: pose de destino de la vista, interpolada si hay animación.
+        let target = match views.view {
+            View::Building => geometry.overview_pose(area, views.yaw),
+            View::Floor(floor) => geometry.floor_pose(floor, area),
+        };
+        if let Some(animation) = &mut views.animation {
+            animation.elapsed += get_frame_time();
+        }
+        views.pose = views.animation.map_or(target, |a| a.pose(&target));
+        if views.animation.is_some_and(|a| a.finished()) {
+            views.animation = None;
+            if views.view == View::Building {
+                views.focus = None;
+            }
+        }
+
+        let mut hits = Hits::default();
+        let mut quads = Vec::new();
+        let graph_floor = match (views.view, views.animation) {
+            (View::Floor(floor), None) => Some(floor),
+            _ => None,
+        };
+        let occupancy = floor_occupancy(&scene, geometry.floors);
+        if let Some(floor) = graph_floor {
+            let screen = vec2(screen_width(), screen_height());
+            let matrix = views.pose.matrix(screen);
+            let corners = geometry.slab_corners(floor).map(|c| camera::project(&matrix, c, screen));
+            let slab = Rect::new(
+                corners[0].x,
+                corners[0].y,
+                corners[2].x - corners[0].x,
+                corners[2].y - corners[0].y,
+            );
+            draw_rectangle_lines(slab.x, slab.y, slab.w, slab.h, 1.5, OUTLINE);
+            let title = if floor == 0 { "PLANTA BAJA".to_owned() } else { format!("PLANTA {floor}") };
+            draw_text(
+                format!("{title} · {} personas · vista desde arriba", occupancy[floor]),
+                slab.x + 12.0,
+                slab.y + 22.0,
+                16.0,
+                MUTED,
+            );
+            let graph_area = Rect::new(slab.x + 14.0, slab.y + 32.0, slab.w - 28.0, slab.h - 44.0);
+            let layout = floor_graph::graph_layout(building.plan(), graph_area);
+            floor_graph::draw_floor(&scene, floor, &layout, &mut hits);
+        } else {
+            let opened = views.opened();
+            let people = building3d::people_positions(&scene, &geometry);
+            let screen = vec2(screen_width(), screen_height());
+            set_camera(&views.pose.camera(screen));
+            building3d::draw_scene(&geometry, &people, opened);
+            set_default_camera();
+            quads = building3d::draw_overlay(&scene, &geometry, &views.pose, &people, &mut hits, opened);
+        }
+
+        draw_outside(frame, &mut hits);
         draw_controls(&mut playback);
-        if button(
-            "Ver resultados",
-            Rect::new(448.0, screen_height() - 151.0, 152.0, 36.0),
-        ) {
+        if button("Ver resultados", Rect::new(448.0, screen_height() - 151.0, 152.0, 36.0)) {
             playback.playing = false;
             dragging_timeline = false;
             show_results = true;
         }
         draw_timeline(&mut playback, &mut dragging_timeline, result.t95);
+        draw_header(frame, frames.last().unwrap().time, &playback, result.t95, views.view);
+        if matches!(views.view, View::Floor(_))
+            && button("Volver al edificio", Rect::new(screen_width() - 248.0, 62.0, 200.0, 34.0))
+        {
+            views.go(View::Building);
+        }
 
-        let frame = &frames[playback.frame];
-        draw_header(frame, frames.last().unwrap().time, &playback, result.t95);
-        let area = Rect::new(48.0, 155.0, screen_width() - 96.0, screen_height() - 420.0);
-        draw_floors(simulation.building(), frame, area);
-        draw_outside(frame);
-
+        // Puntero: elemento bajo el ratón, clic en una planta o giro de la vista.
+        let mouse = Vec2::from(mouse_position());
+        let hovered = if dragging_timeline || press.is_some_and(|(_, orbit)| orbit) {
+            None
+        } else {
+            hits.resolve(mouse).or_else(|| {
+                let floor = camera::pick_floor(&quads, mouse)
+                    .filter(|&f| building3d::floor_alpha(f, views.opened()) > 0.5)?;
+                Some((Target::Floor(floor), Rect::default()))
+            })
+        };
+        if is_mouse_button_pressed(MouseButton::Left) && area.contains(mouse) && !dragging_timeline {
+            press = Some((mouse, false));
+        }
+        if let Some((start, orbit)) = &mut press {
+            if views.view == View::Building && start.distance(mouse) > 4.0 {
+                *orbit = true;
+            }
+            if *orbit {
+                views.yaw -= (mouse.x - last_mouse.x) * 0.008;
+                views.yaw = views.yaw.rem_euclid(std::f32::consts::TAU);
+            }
+            if !is_mouse_button_down(MouseButton::Left) {
+                if !*orbit
+                    && views.view == View::Building
+                    && let Some((Target::Floor(floor), _)) = hovered
+                {
+                    views.go(View::Floor(floor));
+                }
+                press = None;
+            }
+        }
+        last_mouse = mouse;
+        if let Some((target, zone)) = hovered {
+            draw_hover(&scene, target, zone, &quads, &occupancy, views.view, mouse);
+        }
         next_frame().await;
+    }
+}
+
+/// Teclado: reproducción y elección de planta.
+fn handle_keys(playback: &mut Playback, views: &mut ViewState, floors: usize) {
+    if is_key_pressed(KeyCode::Space) {
+        playback.toggle();
+    }
+    if is_key_pressed(KeyCode::Left) {
+        playback.seek(playback.frame.saturating_sub(1));
+    }
+    if is_key_pressed(KeyCode::Right) {
+        playback.seek(playback.frame.saturating_add(1));
+    }
+    if is_key_pressed(KeyCode::R) || is_key_pressed(KeyCode::Home) {
+        playback.seek(0);
+    }
+    if is_key_pressed(KeyCode::End) {
+        playback.seek(playback.last_frame);
+    }
+    let digits = [
+        KeyCode::Key0,
+        KeyCode::Key1,
+        KeyCode::Key2,
+        KeyCode::Key3,
+        KeyCode::Key4,
+        KeyCode::Key5,
+        KeyCode::Key6,
+        KeyCode::Key7,
+        KeyCode::Key8,
+        KeyCode::Key9,
+    ];
+    for (floor, key) in digits.into_iter().enumerate() {
+        if floor < floors && is_key_pressed(key) {
+            views.go(View::Floor(floor));
+        }
+    }
+    if let View::Floor(floor) = views.view {
+        if is_key_pressed(KeyCode::Up) && floor + 1 < floors {
+            views.go(View::Floor(floor + 1));
+        }
+        if is_key_pressed(KeyCode::Down) && floor > 0 {
+            views.go(View::Floor(floor - 1));
+        }
+    }
+}
+
+/// Personas en las salas y pasos de cada planta.
+fn floor_occupancy(scene: &Scene, floors: usize) -> Vec<usize> {
+    let mut occupancy = vec![0; floors];
+    for person in &scene.frame.people {
+        if let Some(floor) = building3d::person_floor(scene, &person.location) {
+            occupancy[floor] += 1;
+        }
+    }
+    occupancy
+}
+
+/// Resalta el elemento bajo el puntero y dibuja su ficha.
+fn draw_hover(
+    scene: &Scene,
+    target: Target,
+    zone: Rect,
+    quads: &[[Vec2; 4]],
+    occupancy: &[usize],
+    view: View,
+    mouse: Vec2,
+) {
+    let card = match target {
+        Target::Person(id) => hover::person_lines(scene, id),
+        Target::Door(door) => hover::door_lines(scene, door),
+        Target::Stair(exit) => hover::stair_lines(scene, exit),
+        Target::Floor(floor) => {
+            if let Some(quad) = quads.get(floor) {
+                for index in 0..4 {
+                    let (a, b) = (quad[index], quad[(index + 1) % 4]);
+                    draw_line(a.x, a.y, b.x, b.y, 2.0, ACCENT);
+                }
+            }
+            Some(hover::floor_lines(occupancy[floor], floor, view != View::Building))
+        }
+    };
+    if !matches!(target, Target::Floor(_)) {
+        draw_rectangle_lines(zone.x - 2.0, zone.y - 2.0, zone.w + 4.0, zone.h + 4.0, 1.5, WHITE);
+    }
+    if let Some((title, lines)) = card {
+        hover::draw_tooltip(&title, &lines, mouse);
     }
 }
 
@@ -209,21 +464,20 @@ fn draw_results(result: &SimulationResult, csv_status: &str) -> bool {
     }
 
     draw_text(csv_status, 48.0, screen_height() - 89.0, 18.0, MUTED);
-    button(
-        "Volver",
-        Rect::new(48.0, screen_height() - 62.0, 100.0, 36.0),
-    )
+    button("Volver", Rect::new(48.0, screen_height() - 62.0, 100.0, 36.0))
 }
 
-fn draw_header(frame: &SimulationFrame, total_time: u64, playback: &Playback, t95: f64) {
+fn draw_header(frame: &SimulationFrame, total_time: u64, playback: &Playback, t95: f64, view: View) {
     draw_text("EVACUACIÓN", 48.0, 51.0, 32.0, WHITE);
-    draw_text(
-        "Rectángulos: salas · líneas: pasos · círculos: puertas (número: cola) · amarillo: personas",
-        48.0,
-        80.0,
-        18.0,
-        MUTED,
-    );
+    let legend = match view {
+        View::Building => {
+            "Losas: plantas (clic o 0-9 para abrir) · escaleras exteriores · amarillo: personas · arrastrar: girar"
+        }
+        View::Floor(_) => {
+            "Rectángulos: salas · círculos: puertas (número: cola) · líneas: pasos (m) · ESC: volver · ARRIBA/ABAJO: planta"
+        }
+    };
+    draw_text(legend, 48.0, 80.0, 18.0, MUTED);
     let state = if playback.frame == playback.last_frame {
         "FINALIZADA"
     } else if playback.playing {
@@ -263,67 +517,6 @@ fn draw_header(frame: &SimulationFrame, total_time: u64, playback: &Playback, t9
     );
 }
 
-/// Panel de cada planta y rectángulo de cada sala dentro de él, por planta.
-fn floor_layout(plan: &FloorPlan, area: Rect) -> Vec<(Rect, Vec<Rect>)> {
-    let min_x = plan.nodes.iter().map(|n| n.x).fold(f64::INFINITY, f64::min);
-    let min_y = plan.nodes.iter().map(|n| n.y).fold(f64::INFINITY, f64::min);
-    let max_x = plan.nodes.iter().map(|n| n.x + n.width).fold(f64::NEG_INFINITY, f64::max);
-    let max_y = plan.nodes.iter().map(|n| n.y + n.depth).fold(f64::NEG_INFINITY, f64::max);
-    let (plan_w, plan_h) = ((max_x - min_x) as f32, (max_y - min_y) as f32);
-    let floors = plan.floors.max(1);
-    const PAD: f32 = 10.0;
-    const TITLE: f32 = 22.0;
-
-    // Número de columnas que da la mayor escala.
-    let (columns, scale) = (1..=floors)
-        .map(|columns| {
-            let rows = floors.div_ceil(columns);
-            let w = area.w / columns as f32 - 2.0 * PAD;
-            let h = area.h / rows as f32 - 2.0 * PAD - TITLE;
-            (columns, (w / plan_w).min(h / plan_h).max(0.0))
-        })
-        .max_by(|a, b| a.1.total_cmp(&b.1))
-        .unwrap();
-    let rows = floors.div_ceil(columns);
-    let (cell_w, cell_h) = (area.w / columns as f32, area.h / rows as f32);
-
-    (0..floors)
-        .map(|floor| {
-            let slot = floors - 1 - floor;
-            let panel = Rect::new(
-                area.x + (slot % columns) as f32 * cell_w,
-                area.y + (slot / columns) as f32 * cell_h,
-                cell_w,
-                cell_h,
-            );
-            let origin = vec2(
-                panel.x + (panel.w - plan_w * scale) / 2.0,
-                panel.y + TITLE + PAD + (panel.h - TITLE - 2.0 * PAD - plan_h * scale) / 2.0,
-            );
-            let rooms = plan
-                .nodes
-                .iter()
-                .map(|node| {
-                    Rect::new(
-                        origin.x + (node.x - min_x) as f32 * scale,
-                        origin.y + (node.y - min_y) as f32 * scale,
-                        node.width as f32 * scale,
-                        node.depth as f32 * scale,
-                    )
-                })
-                .collect();
-            (panel, rooms)
-        })
-        .collect()
-}
-
-/// Punto de una puerta: el centro de la zona en que se tocan las dos salas.
-fn door_point(a: Rect, b: Rect) -> Vec2 {
-    let to_b = a.center().clamp(b.point(), b.point() + b.size());
-    let to_a = b.center().clamp(a.point(), a.point() + a.size());
-    (to_a + to_b) / 2.0
-}
-
 /// Fracción recorrida entre `start` y `end` en el instante `time`.
 fn progress(time: f64, start: f64, end: f64) -> f32 {
     if end > start {
@@ -333,184 +526,57 @@ fn progress(time: f64, start: f64, end: f64) -> f32 {
     }
 }
 
-fn draw_floors(building: &Building, frame: &SimulationFrame, area: Rect) {
-    let plan = building.plan();
-    let layout = floor_layout(plan, area);
-    let n = plan.nodes.len();
-    let time = frame.time as f64;
-    let room_rect = |node: usize| {
-        let (floor, local) = building.split_node(node);
-        layout[floor].1[local]
-    };
-    let stair_of = |exit| match exit {
-        ExitKind::Main => plan.main_stair,
-        ExitKind::Emergency => plan.emergency_stair,
-    };
-
-    // Reparto del fotograma: personas por nodo, en cola y cruzando cada puerta.
-    let mut in_node: Vec<Vec<&PersonState>> = vec![Vec::new(); plan.floors * n];
-    let mut queued = vec![0; building.doors().len()];
-    let mut crossing = vec![false; building.doors().len()];
-    let mut walking = Vec::new();
-    for person in &frame.people {
-        match person.location {
-            Location::Reacting { node } => in_node[node].push(person),
-            Location::DoorQueue { door, node } => {
-                queued[door] += 1;
-                if let Some(node) = node {
-                    in_node[node].push(person);
-                }
-            }
-            Location::Crossing { door, node, .. } => {
-                crossing[door] = true;
-                if let Some(node) = node {
-                    in_node[node].push(person);
-                }
-            }
-            Location::Walking { from, to, start, end, .. } => {
-                let (a, b) = (room_rect(from).center(), room_rect(to).center());
-                walking.push((a.lerp(b, progress(time, start, end)), person.id));
-            }
-            Location::Stairs { exit, floor, start, end } => {
-                let current = (floor as f32 * (1.0 - progress(time, start, end))).round();
-                if let Some(stair) = stair_of(exit) {
-                    in_node[current as usize * n + stair].push(person);
-                }
-            }
-            Location::Outside => {}
-        }
+/// Centros de una cuadrícula de `count` celdas centrada en `area` y su separación.
+fn grid_cells(count: usize, area: Rect, max_spacing: f32) -> (Vec<Vec2>, f32) {
+    if count == 0 || area.w <= 0.0 || area.h <= 0.0 {
+        return (Vec::new(), 0.0);
     }
-
-    for (floor, (panel, rooms)) in layout.iter().enumerate() {
-        draw_rectangle_lines(panel.x + 4.0, panel.y + 4.0, panel.w - 8.0, panel.h - 8.0, 1.0, OUTLINE);
-        let title = if floor == 0 { "PLANTA BAJA".to_owned() } else { format!("PLANTA {floor}") };
-        draw_text(&title, panel.x + 12.0, panel.y + 22.0, 16.0, MUTED);
-        for connection in plan.connections.iter().filter(|c| c.kind == ConnectionKind::Paso) {
-            let (a, b) = (rooms[connection.a].center(), rooms[connection.b].center());
-            draw_line(a.x, a.y, b.x, b.y, 1.5, OUTLINE);
-        }
-        for (local, room) in rooms.iter().enumerate() {
-            let node = &plan.nodes[local];
-            let stair = matches!(node.kind, NodeKind::EscaleraPrincipal | NodeKind::EscaleraEmergencia);
-            draw_rectangle_lines(room.x, room.y, room.w, room.h, 2.0, if stair { MUTED } else { OUTLINE });
-            let people = &in_node[floor * n + local];
-            if room.w > 40.0 && room.h > 24.0 {
-                draw_text(format!("{}", people.len()), room.x + 4.0, room.y + 13.0, 14.0, MUTED);
-            }
-            draw_people_grid(
-                people,
-                Rect::new(room.x + 3.0, room.y + 16.0, room.w - 6.0, room.h - 19.0),
-            );
-        }
-    }
-
-    for (door_id, door) in building.doors().iter().enumerate() {
-        let center = match door.kind {
-            DoorKind::Interior { connection } => {
-                let (floor, local) = building.split_connection(connection);
-                let link = &plan.connections[local];
-                let rooms = &layout[floor].1;
-                door_point(rooms[link.a], rooms[link.b])
-            }
-            DoorKind::Street(exit) => {
-                let Some(stair) = stair_of(exit) else { continue };
-                let room = layout[0].1[stair];
-                vec2(room.center().x, room.bottom() + 10.0)
-            }
-        };
-        let street = matches!(door.kind, DoorKind::Street(_));
-        let radius = if street { 8.0 } else { 5.0 };
-        let fill = if crossing[door_id] { ACCENT } else { BLACK };
-        draw_circle(center.x, center.y, radius, fill);
-        draw_circle_lines(center.x, center.y, radius, 1.5, if street { ACCENT } else { MUTED });
-        if queued[door_id] > 0 {
-            draw_text(queued[door_id].to_string(), center.x + radius + 2.0, center.y - 2.0, 14.0, WHITE);
-        }
-        if street {
-            centered_text(&format!("Calle · {}", door.kind.label()), center.x, center.y + 22.0, 14.0, ACCENT);
-        }
-        if center.distance(Vec2::from(mouse_position())) <= radius + 2.0 {
-            draw_text(
-                format!(
-                    "{} · W = {:.2} m · s = {:.2} s · cola {}",
-                    door.kind.label(),
-                    door.width,
-                    door.service,
-                    queued[door_id]
-                ),
-                center.x + 12.0,
-                center.y - 12.0,
-                16.0,
-                WHITE,
-            );
-        }
-    }
-
-    for (position, id) in walking {
-        draw_person(position, 5.0, id);
-    }
+    let columns = ((count as f32 * area.w / area.h).sqrt().ceil() as usize).max(1);
+    let rows = count.div_ceil(columns);
+    let spacing = (area.w / columns as f32).min(area.h / rows as f32).min(max_spacing);
+    let cells = (0..count)
+        .map(|index| {
+            vec2(
+                area.x
+                    + (area.w - spacing * columns as f32) / 2.0
+                    + spacing * ((index % columns) as f32 + 0.5),
+                area.y
+                    + (area.h - spacing * rows as f32) / 2.0
+                    + spacing * ((index / columns) as f32 + 0.5),
+            )
+        })
+        .collect();
+    (cells, spacing)
 }
 
-fn draw_person(center: Vec2, size: f32, person_id: u32) {
+fn draw_person(center: Vec2, size: f32, person_id: u32, hits: &mut Hits) {
     let square = Rect::new(center.x - size / 2.0, center.y - size / 2.0, size, size);
     draw_rectangle(square.x, square.y, square.w, square.h, ACCENT);
-    if square.contains(Vec2::from(mouse_position())) {
-        draw_rectangle_lines(
-            square.x - 2.0,
-            square.y - 2.0,
-            square.w + 4.0,
-            square.h + 4.0,
-            1.0,
-            WHITE,
-        );
-        draw_text(
-            format!("Persona {}", person_id),
-            center.x + 12.0,
-            center.y - 10.0,
-            16.0,
-            WHITE,
-        );
-    }
+    let reach = size.max(6.0);
+    hits.push_rect(
+        Rect::new(center.x - reach / 2.0, center.y - reach / 2.0, reach, reach),
+        Target::Person(person_id),
+    );
 }
 
-fn draw_people_grid(people: &[&PersonState], area: Rect) {
-    if people.is_empty() || area.w <= 0.0 || area.h <= 0.0 {
-        return;
-    }
-    let columns = ((people.len() as f32 * area.w / area.h).sqrt().ceil() as usize).max(1);
-    let rows = people.len().div_ceil(columns);
-    let spacing = (area.w / columns as f32)
-        .min(area.h / rows as f32)
-        .min(18.0);
+fn draw_people_grid(people: &[&PersonState], area: Rect, hits: &mut Hits) {
+    let (cells, spacing) = grid_cells(people.len(), area, 18.0);
     let size = (spacing - 5.0).max(2.0);
-    for (index, person) in people.iter().enumerate() {
-        let center = vec2(
-            area.x
-                + (area.w - spacing * columns as f32) / 2.0
-                + spacing * ((index % columns) as f32 + 0.5),
-            area.y
-                + (area.h - spacing * rows as f32) / 2.0
-                + spacing * ((index / columns) as f32 + 0.5),
-        );
-        draw_person(center, size, person.id);
+    for (person, center) in people.iter().zip(cells) {
+        draw_person(center, size, person.id, hits);
     }
 }
 
-fn draw_outside(frame: &SimulationFrame) {
+fn draw_outside(frame: &SimulationFrame, hits: &mut Hits) {
     let area = Rect::new(48.0, screen_height() - 264.0, screen_width() - 96.0, 76.0);
     let people: Vec<_> = frame
         .people
         .iter()
         .filter(|person| person.location == Location::Outside)
         .collect();
+    draw_rectangle(area.x, area.y, area.w, area.h, BLACK);
     draw_rectangle_lines(area.x, area.y, area.w, area.h, 2.0, OUTLINE);
-    draw_text(
-        "FUERA DEL EDIFICIO",
-        area.x + 16.0,
-        area.y + 29.0,
-        18.0,
-        WHITE,
-    );
+    draw_text("FUERA DEL EDIFICIO", area.x + 16.0, area.y + 29.0, 18.0, WHITE);
     draw_text(
         format!("{} personas evacuadas", people.len()),
         area.x + 16.0,
@@ -521,6 +587,7 @@ fn draw_outside(frame: &SimulationFrame) {
     draw_people_grid(
         &people,
         Rect::new(area.x + 238.0, area.y + 12.0, area.w - 254.0, 52.0),
+        hits,
     );
 }
 
@@ -533,11 +600,7 @@ fn draw_controls(playback: &mut Playback) {
         playback.seek(playback.frame.saturating_sub(1));
     }
     if button(
-        if playback.playing {
-            "Pausar"
-        } else {
-            "Reproducir"
-        },
+        if playback.playing { "Pausar" } else { "Reproducir" },
         Rect::new(180.0, y, 132.0, 36.0),
     ) {
         playback.toggle();
@@ -545,10 +608,7 @@ fn draw_controls(playback: &mut Playback) {
     if button(">", Rect::new(320.0, y, 40.0, 36.0)) {
         playback.seek(playback.frame.saturating_add(1));
     }
-    if button(
-        &format!("{}x", SPEEDS[playback.speed]),
-        Rect::new(368.0, y, 72.0, 36.0),
-    ) {
+    if button(&format!("{}x", SPEEDS[playback.speed]), Rect::new(368.0, y, 72.0, 36.0)) {
         playback.speed = (playback.speed + 1) % SPEEDS.len();
     }
     right_text(
@@ -586,13 +646,7 @@ fn draw_timeline(playback: &mut Playback, dragging: &mut bool, t95: f64) {
         centered_text(&tick.to_string(), tick_x, y + 32.0, 15.0, MUTED);
     }
     if !playback.last_frame.is_multiple_of(interval) {
-        centered_text(
-            &playback.last_frame.to_string(),
-            x + width,
-            y + 32.0,
-            15.0,
-            MUTED,
-        );
+        centered_text(&playback.last_frame.to_string(), x + width, y + 32.0, 15.0, MUTED);
     }
     // Marca del 95 % de evacuados.
     let t95_x = x + width * (t95 as f32 / playback.last_frame.max(1) as f32).min(1.0);
@@ -615,24 +669,13 @@ fn button(label: &str, area: Rect) -> bool {
         area.y,
         area.w,
         area.h,
-        if hover {
-            Color::new(0.12, 0.12, 0.12, 1.0)
-        } else {
-            BLACK
-        },
+        if hover { Color::new(0.12, 0.12, 0.12, 1.0) } else { BLACK },
     );
-    draw_rectangle_lines(
-        area.x,
-        area.y,
-        area.w,
-        area.h,
-        2.0,
-        if hover { ACCENT } else { OUTLINE },
-    );
+    draw_rectangle_lines(area.x, area.y, area.w, area.h, 2.0, if hover { ACCENT } else { OUTLINE });
     centered_text(
         label,
         area.center().x,
-        area.y + 24.0,
+        area.y + area.h / 2.0 + 6.0,
         18.0,
         if hover { ACCENT } else { WHITE },
     );
@@ -654,22 +697,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn floor_layout_keeps_rooms_inside_their_panel_with_highest_floor_on_top() {
-        let plan = FloorPlan::from_toml(include_str!("../edificio.toml")).unwrap();
-        let area = Rect::new(48.0, 155.0, 1264.0, 540.0);
-        let layout = floor_layout(&plan, area);
-        assert_eq!(layout.len(), plan.floors);
-        for (panel, rooms) in &layout {
-            assert_eq!(rooms.len(), plan.nodes.len());
-            for room in rooms {
-                assert!(room.x >= panel.x - 1e-3 && room.right() <= panel.right() + 1e-3);
-                assert!(room.y >= panel.y - 1e-3 && room.bottom() <= panel.bottom() + 1e-3);
-            }
-        }
-        assert!(layout[plan.floors - 1].0.y <= layout[0].0.y);
-        // Puerta entre dos salas que se tocan: sobre el borde común.
-        let point = door_point(Rect::new(0.0, 0.0, 10.0, 10.0), Rect::new(10.0, 2.0, 5.0, 4.0));
-        assert_eq!(point, vec2(10.0, 4.5));
+    fn people_grid_fits_its_area() {
+        let area = Rect::new(10.0, 20.0, 100.0, 40.0);
+        let (cells, spacing) = grid_cells(12, area, 18.0);
+        assert_eq!(cells.len(), 12);
+        assert!(spacing > 0.0 && spacing <= 18.0);
+        assert!(cells.iter().all(|&c| area.contains(c)));
+        assert_eq!(grid_cells(0, area, 18.0).0.len(), 0);
     }
 
     #[test]
@@ -706,5 +740,26 @@ mod tests {
         empty.advance(10.0);
         assert_eq!(empty.frame, 0);
         assert!(!empty.playing);
+    }
+
+    #[test]
+    fn closing_a_floor_fades_the_upper_floors_back_in() {
+        let pose = CameraPose {
+            center: Vec3::ZERO,
+            anchor: Vec2::ZERO,
+            yaw: 0.0,
+            pitch: 0.5,
+            scale: 1.0,
+        };
+        let mut views = ViewState { view: View::Building, focus: None, animation: None, yaw: 0.0, pose };
+        assert_eq!(views.opened(), None);
+        views.go(View::Floor(2));
+        assert_eq!(views.opened(), Some((2, 0.0)));
+        views.animation = None;
+        assert_eq!(views.opened(), Some((2, 1.0)));
+        views.go(View::Building);
+        assert_eq!(views.opened(), Some((2, 1.0)));
+        assert_eq!(building3d::floor_alpha(3, views.opened()), 0.0);
+        assert_eq!(building3d::floor_alpha(1, views.opened()), 1.0);
     }
 }
