@@ -180,7 +180,7 @@ Se ha elegido un enfoque *orientado a procesos*: se describe el recorrido de una
 
 + En $t = 0$ suena la alarma. Todas las personas están en su puesto, en una habitación de su planta elegida de forma uniforme.
 + Cada persona espera un retardo antes de moverse, sorteado de una Gamma de media 101 s (ver #D(5)). En ese retardo van incluidas las acciones previas (coger sus cosas, llamar por teléfono, apagar el ordenador…), que no se modelan por separado (ver #D(4)).
-+ Terminado el retardo, elige salida: la principal con probabilidad $p_"princ"$ (función logística de la distancia relativa a ambas salidas) y la de emergencia con el resto (ver #D(10)).
++ Su salida queda elegida desde $t = 0$: la principal con probabilidad $p_"princ"$ (función logística de la distancia relativa a ambas salidas) y la de emergencia con el resto (ver #D(10)), y con ella el camino que seguirá y, por tanto, la primera puerta que cruzará. Terminado el retardo, se pone en marcha. Como las distancias del grafo no cambian durante la evacuación, decidir en $t = 0$ o al acabar el retardo es estadísticamente equivalente.
 + Recorre el camino más corto hasta la entrada de la escalera de la salida elegida, nodo a nodo. En cada nodo su velocidad baja si hay mucha densidad de gente. Cada puerta del camino es un canal de la sala que deja: si está ocupada espera su turno (FIFO) y la cruza en un tiempo $s$ que depende de su ancho.
 + Baja las escaleras hasta la planta baja a una velocidad Normal truncada, observada en los simulacros. No se modelan choques ni adelantamientos.
 + Llega a la puerta de su salida. Si está ocupada se pone en la cola de esa puerta (FIFO). Cruzar la puerta ocupa a la persona un tiempo constante $s = 1 / ("1,03" dot W)$; las dos puertas se comportan igual.
@@ -209,7 +209,7 @@ Podemos describir el modelo de la siguiente manera:
 ) <tab-elementos>
 
 
-*Entidad.* Existe un único tipo, *Persona*, con los atributos: identificador, planta $f$, habitación inicial, retardo $R_i$, salida elegida, ruta (lista de conexiones), distancias $d_P$ y $d_E$ a las dos salidas, tiempo de escalera $t_"esc,i"$, instante de llegada a la puerta $t_"ll,i"$ e instante de salida $t_"sal,i"$.
+*Entidad.* Existe un único tipo, *Persona*, con los atributos: identificador, planta $f$, habitación inicial, retardo $R_i$, salida elegida, probabilidad $p_"princ"$ con que se sorteó, ruta (lista de conexiones), distancias $d_P$ y $d_E$ a las dos salidas, tiempo de escalera $t_"esc,i"$, instante de llegada a la puerta $t_"ll,i"$ e instante de salida $t_"sal,i"$. Todos salvo los dos últimos quedan fijados en el Inicio de la simulación.
 
 *Recursos.* Cada habitación o pasillo es un servidor con tantos canales como puertas tiene: puede haber tanta gente cruzando a la vez como puertas, aunque no tienen por qué usarse todas, porque cada persona sale por la puerta que marca su camino más corto (puede que solo se use una de tres). Cada canal atiende a una persona a la vez con tiempo $s = 1 / ("1,03" dot W)$, así que el ancho de las puertas fija la frecuencia de salida de la sala (#D(12)). Las puertas a la calle, principal y de emergencia, son los canales de salida del edificio. La escalera no es un recurso: no tiene cola y su tiempo se calcula directamente (#D(9)).
 
@@ -271,9 +271,9 @@ La salida principal del estudio es $T_95$ de cada réplica; las demás se recoge
     align: left + horizon,
     table.header([*Suceso*], [*Tipo*], [*Condición de activación*], [*Acciones (datos que lee y escribe)*]),
     [Inicio de la simulación], [Planificado], [Reloj $= 0$.],
-    [Crea las $N_f dot N_p$ personas, las coloca en sus habitaciones (cuentan para la densidad) y sortea el retardo $R_i$ de cada una. Pone a cero contadores y colas, y deja cada puerta libre.],
+    [Crea las $N_f dot N_p$ personas, las coloca en sus habitaciones (cuentan para la densidad) y sortea el retardo $R_i$ de cada una. Para cada persona lee por Dijkstra $d_P$ y $d_E$ (lee el grafo), obtiene $R$ y $p_"princ"$, sortea la salida y escribe salida elegida, $p_"princ"$, ruta (con ella, su primera puerta) y tiempo de bajada de escalera $t_"esc,i"$. Programa un Fin de reacción por persona. Pone a cero contadores y colas, y deja cada puerta libre.],
     [Fin de reacción], [Planificado], [Reloj $= R_i$ de la persona $i$.],
-    [Calcula por Dijkstra la distancia a cada salida y la ruta (lee el grafo), obtiene $R$ y $p_"princ"$ y sortea la salida. Escribe salida elegida, ruta y tiempo de bajada de escalera $t_"esc,i"$. Después actúa como una Llegada a nodo en su habitación: entra en la cola de la primera puerta de su ruta o empieza el primer paso.],
+    [No decide nada: la persona se pone en marcha. Actúa como una Llegada a nodo en su habitación: entra en la cola de la primera puerta de su ruta o empieza el primer paso.],
     [Llegada a nodo], [Planificado], [Reloj $=$ instante en que $i$ llega al siguiente nodo de su ruta.],
     [Actualiza el número de personas del nodo que deja y del que ocupa (da la densidad $D$). Si el nodo es el rellano de su escalera, deja el nodo y programa la Llegada a la puerta de la calle en reloj $+ t_"esc,i"$. Si la siguiente conexión es una puerta, entra en su cola (y la cruza si está libre). Si es un paso, lee el área $A$ del nodo y la longitud $L$, calcula $v(D)$ y programa la siguiente Llegada a nodo en reloj $+ L / v$.],
     [Llegada a la puerta de la calle], [Planificado], [Reloj $=$ fin de la bajada por la escalera.],
@@ -297,7 +297,7 @@ con $W$ el ancho de esa puerta (0,8 m por defecto, es decir $s approx "1,21"$ s)
 
 *Implementación del grafo de evacuación.* El edificio se lee de `edificio.toml`. Se describe una planta tipo que se repite en las $N_f$ plantas. Cada sala es un rectángulo (posición, ancho y fondo) y de él salen su área $A$ y su dibujo. Cada conexión es una puerta (0 m, con ancho $W$; si se omite se usa el ancho del resto) o un paso (longitud $L$). Dos salas especiales son los rellanos de la escalera principal y de la de emergencia, y en la planta baja comunican con su puerta a la calle. Al leer el archivo se comprueba que toda habitación llega a alguna escalera.
 
-Con Dijkstra por longitudes $L$ desde cada rellano se obtienen $d_P$ y $d_E$ para cada nodo, y la ruta fija de cada persona es el camino más corto hasta la escalera que sortea (#D(7)). Los sucesos se guardan en una lista ordenada por instante; a igual instante se respeta el orden en que se programaron. Cada réplica usa su propia semilla (la base más el número de réplica), así que una misma semilla reproduce la misma réplica. La velocidad en escalera se sortea siempre, aunque la persona esté en la planta baja (allí $t_"esc" = 0$), para que el consumo de números aleatorios no dependa de la planta. Para que la recta de velocidad de #D(8) no llegue a 0 con densidades muy altas, la velocidad en planta tiene un mínimo de 0,1 m/s.
+Con Dijkstra por longitudes $L$ desde cada rellano se obtienen $d_P$ y $d_E$ para cada nodo, y la ruta fija de cada persona es el camino más corto hasta la escalera que sortea (#D(7)). Todo esto se decide en el Inicio de la simulación, no al acabar el retardo: las longitudes del grafo no cambian durante la réplica, así que el resultado es estadísticamente equivalente y desde $t = 0$ se conoce la salida y la primera puerta de cada persona. Los números aleatorios se consumen siempre en el mismo orden, planta a planta y persona a persona: habitación, retardo, un uniforme para la salida (solo si las dos escaleras son accesibles) y velocidad en escalera; los sucesos posteriores no consumen azar. Los sucesos se guardan en una lista ordenada por instante; a igual instante se respeta el orden en que se programaron. Cada réplica usa su propia semilla (la base más el número de réplica), así que una misma semilla reproduce la misma réplica. La velocidad en escalera se sortea siempre, aunque la persona esté en la planta baja (allí $t_"esc" = 0$), para que el consumo de números aleatorios no dependa de la planta. Para que la recta de velocidad de #D(8) no llegue a 0 con densidades muy altas, la velocidad en planta tiene un mínimo de 0,1 m/s.
 
 La réplica termina cuando sale la última persona, y al salir la número $ceil("0,95" dot N)$ se anota $T_95$. La visualización toma una instantánea del estado cada segundo y marca $T_95$ en la línea de tiempo. El panel de resultados y el CSV presentan, por réplica y en media, $T_95$, $T_100$, los tiempos medios de evacuación, reacción y espera, y por cada puerta a la calle los evacuados, su porcentaje, la espera media y máxima, la cola máxima y el flujo medio. Para cada escalera dan cuántas personas la bajan y cada cuántos segundos sale una.
 
@@ -545,31 +545,259 @@ El comportamiento en grupo se observa en los estudios, pero seguimos sin datos p
 
 
 = Parte IV: Implementación
+Esta parte describe *cómo* está programado el modelo de la Parte I. Cada decisión del registro (Parte II) aparece aquí en el punto del código donde se aplica, con su referencia «D1», «D2»….
+
 == Diseño
+El programa se divide en tres capas con una dependencia en un solo sentido: la *interfaz* solo lee lo que produce la *simulación*, y esta solo usa el *modelo*. El modelo no sabe que existe una ventana, así que se puede ejecutar sin interfaz (`--sin-interfaz`) y obtener exactamente los mismos tiempos.
+
+#figure(
+  table(
+    columns: (auto, 2fr, 2fr),
+    inset: 5pt,
+    align: left + horizon,
+    table.header([*Capa*], [*Módulos*], [*Responsabilidad*]),
+    [Modelo], [`config`, `entitys`, `resources` y `system` (en `model`)], [Lee y valida el edificio, define la persona, las puertas y la lista de sucesos, y ejecuta una réplica (`Building`).],
+    [Simulación y resultados], [`simulation`, `result`], [Avanza un `Building` y guarda una instantánea por segundo para la animación; calcula las métricas de una réplica y las escribe en el CSV.],
+    [Interfaz], [`interface` y sus submódulos `building3d`, `floor_graph`, `camera` y `hover`], [Reproduce las instantáneas con macroquad: vista 3D del edificio, plano de cada planta, cámara y tarjetas de información al pasar el ratón.],
+  ),
+  caption: [Capas del programa y módulos de cada una.],
+) <tab-capas>
+
 === Clases <sec-clases>
-#let src = (
-  "@Layout(level=0, order=0)",
-  read("../code/src/main.rs"),
+Los diagramas se generan con el paquete _sourcecraft_ a partir del código fuente. Como el paquete no admite ficheros grandes (Typst limita las iteraciones de un bucle), el script `docs/gen-uml.py` extrae de cada `.rs` un esqueleto sin comentarios, pruebas ni cuerpos de función en `docs/uml/`; hay que volver a ejecutarlo si cambian las firmas o los campos. Las flechas las infiere el paquete según la propiedad del campo: *composición* si la estructura posee el valor (`T`, `Vec<T>`, `Option<T>`), *agregación* si lo toma prestado (`&T`) y *dependencia* si solo aparece en parámetros de métodos. El crate no define traits propios: solo implementa los de la librería estándar (`Ord`, `PartialOrd`, `PartialEq`, `Eq` para el elemento de la lista de sucesos) y deriva `Deserialize`, `Clone` o `Debug`, así que no hay relaciones de herencia ni de implementación que dibujar.
+
+==== Modelo
+La clase central es `Building`: posee el plano (`FloorPlan`), las personas, las puertas y la lista de sucesos, y es la única que modifica el estado.
+
+#let src-config = read("uml/config.rs")
+#let src-modelo = (
+  read("uml/entitys.rs"),
+  read("uml/resources.rs"),
+  read("uml/system.rs"),
 ).join("\n\n")
 
-#source-diagram(src, grammar: "rust", max-height: 15cm)
+#figure(
+  source-diagram(src-config, grammar: "rust", max-height: 10cm),
+  caption: [Diagrama de clases de la configuración (`model/config.rs`).],
+) <fig-clases-config>
 
-*borrador*
-Las escaleras no se modelan como una cola: el tiempo de bajada de cada persona se calcula directamente como (plantas a bajar $dot ell$) dividido entre $v$, con $v$ Normal truncada, y se programa como un único suceso.
+#figure(
+  source-diagram(src-modelo, grammar: "rust", max-height: 14cm),
+  caption: [Diagrama de clases de la ejecución de una réplica (`entitys.rs`, `resources.rs`, `system.rs`).],
+) <fig-clases-modelo>
+
+#figure(
+  table(
+    columns: (auto, 1fr, 2fr),
+    inset: 5pt,
+    align: left + horizon,
+    table.header([*Tipo*], [*Fichero*], [*Papel*]),
+    [`FloorPlan`], [`config.rs`], [Edificio ya validado: plantas, personas por planta, altura, semilla, réplicas, parámetros, nodos y conexiones de la planta tipo y los rellanos de las dos escaleras.],
+    [`Parameters`], [`config.rs`], [Los 17 parámetros del modelo con sus valores por defecto (retardo, logística, velocidades, flujo de puerta…). Se pueden sobrescribir en `[parametros]`.],
+    [`NodeTemplate`, `ConnectionTemplate`], [`config.rs`], [Habitación o pasillo (con área $A$) y conexión (puerta de ancho $W$ o paso de longitud $L$) del grafo de la planta (#D(2)).],
+    [`Person`], [`entitys.rs`], [La única entidad (@sec-modelo): planta, habitación inicial, retardo $R_i$, $d_P$, $d_E$, $p_"princ"$, salida, ruta, tiempo de escalera e instantes de llegada y salida.],
+    [`Location`], [`entitys.rs`], [Dónde está la persona (reaccionando, en cola, cruzando, caminando, en escalera, fuera). Las variantes con inicio y fin permiten a la interfaz interpolar su posición.],
+    [`Door`], [`resources.rs`], [Canal de capacidad 1 con cola FIFO (`VecDeque`) y tiempo de paso $s = 1/("1,03" dot W)$ (#D(12)). Puede ser interior o de la calle.],
+    [`Event`, `EventQueue`], [`resources.rs`], [Los cuatro sucesos programados y la lista de sucesos (`BinaryHeap` ordenado por instante y, a igual instante, por orden de programación).],
+    [`Building`], [`system.rs`], [Una réplica: posee plano, personas, puertas, ocupación de cada nodo, lista de sucesos, reloj, evacuados, $T_95$ y $T_100$.],
+  ),
+  caption: [Tipos principales del modelo.],
+) <tab-tipos-modelo>
+
+==== Simulación y resultados
+`Simulation` envuelve un `Building` y le añade una instantánea (`SimulationFrame`) por cada segundo simulado. `SimulationResult` se calcula a partir de un `Building` terminado, tanto si viene de `Simulation` como de `run_headless`.
+
+#let src-sim = (
+  read("uml/simulation.rs"),
+  read("uml/result.rs"),
+).join("\n\n")
+
+#figure(
+  source-diagram(src-sim, grammar: "rust", max-height: 10cm),
+  caption: [Diagrama de clases de simulación y resultados (`simulation.rs`, `result.rs`).],
+) <fig-clases-sim>
+
+==== Interfaz
+Las estructuras de la interfaz solo guardan estado de presentación (vista actual, cámara, reproducción, qué hay bajo el ratón) y toman prestado el edificio y la instantánea a dibujar (`Scene`), nunca los modifican.
+
+#let src-interfaz = (
+  read("uml/interface.rs"),
+  read("uml/hover.rs"),
+).join("\n\n")
+#let src-vistas = (
+  read("uml/camera.rs"),
+  read("uml/building3d.rs"),
+  read("uml/floor_graph.rs"),
+).join("\n\n")
+
+#figure(
+  source-diagram(src-interfaz, grammar: "rust", max-height: 14cm),
+  caption: [Diagrama de clases del bucle de la interfaz y de las tarjetas (`interface.rs`, `interface/hover.rs`).],
+) <fig-clases-interfaz>
+
+#figure(
+  source-diagram(src-vistas, grammar: "rust", max-height: 14cm),
+  caption: [Diagrama de clases de las vistas (`interface/camera.rs`, `building3d.rs`, `floor_graph.rs`).],
+) <fig-clases-vistas>
+
+=== Relación entre capas <sec-relacion-capas>
+`main` construye el `FloorPlan`, crea un `Building` por réplica y lo pasa a `Simulation` (réplica 0, para la animación) o a `run_headless` (el resto). Cada `Building` terminado se convierte en un `SimulationResult`. La interfaz recibe la `Simulation` de la réplica 0 y solo lee sus instantáneas.
+
+#figure(
+  text(size: 8pt, diagram(
+    spacing: (12mm, 10mm),
+    node-inset: 6pt,
+    edge-stroke: 0.7pt,
+    node((0, 0), align(center)[`edificio.toml`], name: <toml>, shape: fletcher.shapes.rect, ..nd2),
+    node((1, 0), align(center)[`FloorPlan` \ (`config`)], name: <plan>, ..nd),
+    node((2, 0), align(center)[`Building` \ (`system`)], name: <bld>, ..nd),
+    node((3, 0), align(center)[`Simulation` / \ `run_headless`], name: <sim>, ..nd),
+    node((3, 1), align(center)[`SimulationResult` \ (`result`)], name: <res>, ..nd),
+    node((4, 0), align(center)[`interface`], name: <ui>, ..nd),
+    node((4, 1), align(center)[`resultados.csv`], name: <csv>, shape: fletcher.shapes.rect, ..nd2),
+    edge(<toml>, <plan>, "->", []),
+    edge(<plan>, <bld>, "->", []),
+    edge(<bld>, <sim>, "->"),
+    edge(<sim>, <res>, "->", [réplica terminada]),
+    edge(<sim>, <ui>, "->", [instantáneas]),
+    edge(<res>, <csv>, "->"),
+  )),
+  caption: [Flujo entre las capas del programa. En amarillo, los datos; en verde, el código.],
+) <fig-capas>
 
 == Decisiones tecnológicas
-Para la implementación de la simulación vamos a usar *Rust*. Se ha elegido por mera familiaridad con el lenguaje y simplicidad del proyecto.
+Para la implementación de la simulación vamos a usar *Rust*. Se ha elegido por mera familiaridad con el lenguaje y simplicidad del proyecto. Las dependencias (`code/Cargo.toml`, edición 2024) son pocas:
 
-Para las
+- *`rand` y `rand_distr`*: generador de números aleatorios (`StdRng` con semilla) y las distribuciones Gamma y Normal del retardo y de la velocidad en escalera (#dd(5, 9)).
+- *`serde` y `toml`*: lectura de `edificio.toml`. Se rechazan los campos desconocidos (`deny_unknown_fields`) para que un error tipográfico no pase inadvertido.
+- *`macroquad` (con `miniquad`)*: ventana, dibujo 2D y la vista 3D ortográfica. Se eligió por ser pequeña y no necesitar un motor gráfico.
+
+La simulación *no usa ninguna librería de simulación de sucesos discretos*: la lista de sucesos es un `BinaryHeap` propio (`EventQueue`) y el reloj salta de un suceso al siguiente, el esquema de la @fig-flujo.
 
 == Estructura del repositorio
 === Carpetas
+#figure(
+  table(
+    columns: (auto, 1fr),
+    inset: 5pt,
+    align: left + horizon,
+    table.header([*Ruta*], [*Contenido*]),
+    [`code/`], [Crate de Rust con el simulador (`Cargo.toml`, `src/`).],
+    [`docs/`], [Esta documentación (`main.typ`), la bibliografía, los recursos y el paquete local `sourcecraft/` usado para los diagramas de clases.],
+    [`resultados.csv`], [Última salida del simulador.],
+    [`devenv.nix`], [Entorno de desarrollo reproducible.],
+  ),
+  caption: [Carpetas del repositorio.],
+)
+
 === Contenido de cada archivo
+#figure(
+  table(
+    columns: (auto, 1fr),
+    inset: 5pt,
+    align: left + horizon,
+    table.header([*Archivo (`code/src/`)*], [*Contenido*]),
+    [`main.rs`], [Punto de entrada: lee argumentos, carga el plano, lanza las réplicas, imprime el resumen, escribe el CSV y abre la ventana.],
+    [`model/mod.rs`], [Declara los submódulos del modelo.],
+    [`model/config.rs`], [Lectura y validación de `edificio.toml`, parámetros por defecto, Dijkstra y rutas.],
+    [`model/entitys.rs`], [`Person`, `Location`, `ExitKind`, `Decision`, `QueueWait`.],
+    [`model/resources.rs`], [`Door`, estadísticas, `Event` y `EventQueue`.],
+    [`model/system.rs`], [`Building`: inicio de la réplica, bucle de sucesos y muestreo de las distribuciones.],
+    [`simulation.rs`], [`Simulation` (con instantáneas por segundo) y `run_headless`.],
+    [`result.rs`], [`SimulationResult` y escritura del CSV.],
+    [`interface.rs`], [Bucle de macroquad, controles de reproducción, vistas, línea de tiempo y panel de resultados.],
+    [`interface/building3d.rs`], [Vista 3D ortográfica del edificio con escaleras y puertas de la calle.],
+    [`interface/floor_graph.rs`], [Plano de una planta: paredes, puertas, personas y colas de la calle.],
+    [`interface/camera.rs`], [Posición de cámara, animación entre vistas, proyección y selección de planta.],
+    [`interface/hover.rs`], [Qué hay bajo el puntero y las tarjetas de información con el cálculo paso a paso.],
+  ),
+  caption: [Contenido de cada archivo del código.],
+)
+
 == Explicación del código
+=== Lectura y validación del edificio
+`FloorPlan::from_config` convierte la configuración leída del TOML en un plano validado. Comprueba, entre otras cosas, que hay al menos una planta y una réplica, que las habitaciones tienen tamaño positivo y nombres únicos, que hay como máximo una habitación de cada tipo de escalera y al menos una, que una puerta no lleva longitud y un paso no lleva ancho, y que *toda habitación llega a alguna escalera*. Los parámetros que el usuario no escribe toman los valores por defecto de `Parameters`. La longitud de escalera por planta es $ell = h/(N_f - 1)$ (#D(1)).
+
+Con Dijkstra por longitudes $L$ desde el rellano de cada escalera se obtienen $d_P$ y $d_E$ de cada nodo (#D(7)). Las puertas cuentan 0 m, por lo que una habitación unida a una escalera solo por puertas tiene distancia 0.
+
+=== Inicio de la réplica
+`Building::new` ejecuta el suceso _Inicio de la simulación_. Crea una puerta interior por cada conexión de tipo puerta de cada planta y una puerta a la calle por escalera, y después recorre planta a planta y persona a persona sorteando *siempre en el mismo orden*: habitación (uniforme), retardo (Gamma), un uniforme para la salida (solo si ambas escaleras son accesibles) y velocidad en escalera (Normal truncada por rechazo). Con eso fija el tiempo de escalera $t_"esc" = f dot ell / v$ y programa un _Fin de reacción_ por persona. Como los sucesos posteriores no consumen azar, la misma semilla reproduce la misma réplica; la réplica $i$ usa la semilla base más $i$.
+
+La probabilidad de elegir la principal sale de `main_exit_probability` (#D(10)), con tres casos límite que se ven en pantalla:
+
+#figure(
+  table(
+    columns: (auto, auto, 1fr),
+    inset: 5pt,
+    align: left + horizon,
+    table.header([*Caso*], [*$p_"princ"$*], [*Motivo*]),
+    [$d_P = 0$ y $d_E = 0$], [$1 \/ (1 + e^(-"1,18"))$], [$R = 1$ por convenio.],
+    [$d_P = 0$], [1], [Ya está en la principal.],
+    [$d_E = 0$], [0], [Ya está en la de emergencia: la tarjeta muestra «EMERGENCIA 100 %».],
+    [Solo una escalera accesible], [1 ó 0], [No se sortea la salida.],
+    [Ninguno de los anteriores], [Logística de $R = d_E / d_P$], [#D(10).],
+  ),
+  caption: [Cálculo de $p_"princ"$ según las distancias a cada salida.],
+)
+
+Ese $d_E = 0$ no significa que la persona esté _dentro_ de la escalera (solo se colocan personas en habitaciones), sino que su habitación está unida al rellano únicamente por puertas o pasos de longitud 0. Tanto $d_P$, $d_E$ y $p_"princ"$ como la salida elegida se fijan en $t = 0$ y siguen en la tarjeta cuando la persona ya ha salido («Planta: fuera»).
+
+=== Sucesos
+`Building::handle` despacha cada suceso de la lista. Hay una correspondencia directa con la @tab-sucesos:
+
+#figure(
+  table(
+    columns: (auto, auto, 1fr),
+    inset: 5pt,
+    align: left + horizon,
+    table.header([*Suceso del modelo*], [*Variante de `Event`*], [*Qué hace en el código*]),
+    [Fin de reacción], [`ReactionEnd`], [Llama a `decide` en la habitación inicial.],
+    [Llegada a nodo], [`NodeArrival`], [Actualiza la ocupación del nodo que deja y del que ocupa, y llama a `decide`.],
+    [Llegada a la puerta de la calle], [`StreetArrival`], [Anota $t_"ll"$ (y la llegada a la escalera si no está en planta baja) y encola a la persona en la puerta de la calle.],
+    [Fin de cruce de puerta], [`DoorServiceEnd`], [Si es interior, programa la llegada al nodo del otro lado; si es de la calle, anota $t_"sal"$, suma un evacuado y marca $T_95$ y $T_100$. Después sirve a la siguiente persona de la cola.],
+  ),
+  caption: [Sucesos del modelo y su implementación.],
+)
+
+`decide` es el corazón del recorrido. Si el nodo es el rellano de la escalera elegida, la persona deja el nodo y se programa un `StreetArrival` en el reloj más $t_"esc"$ (#D(9)). Si no, toma la siguiente conexión de su ruta: una puerta pasa por `enqueue`, y un paso calcula la velocidad $v(D)$ con la densidad actual del nodo (#D(8)) y programa un `NodeArrival` en el reloj más $L/v$.
+
+Las puertas se gestionan con `enqueue` y `start_service`: la persona entra al final de la cola FIFO y, si la puerta está libre, empieza a cruzarla de inmediato. La espera en cola es el instante de inicio del cruce menos el de entrada en la cola, y alimenta las estadísticas de la puerta (espera media y máxima, cola máxima, primera y última salida).
+
+$T_95$ y $T_100$ no detienen la réplica: se anotan cuando el número de evacuados llega a $ceil("0,95" dot N)$ y a $N$, y el bucle termina al vaciarse la lista de sucesos.
+
+=== Simulación, resultados e interfaz
+`Simulation::step` avanza el reloj un segundo con `advance_to` y guarda una instantánea (estado de cada persona y evacuados por puerta) hasta que la réplica termina. `run_headless` hace lo mismo sin instantáneas; una prueba comprueba que ambas dan los mismos tiempos de salida.
+
+`SimulationResult::from_building` calcula, por réplica, $T_95$, $T_100$, los tiempos medios de evacuación, reacción y espera, y por cada puerta de la calle los evacuados, su porcentaje, la espera media y máxima, la cola máxima y el flujo medio, además de los datos de cada escalera. Se escriben en `resultados.csv` con columnas `replica,metrica,elemento,valor`, más las filas `media` con la media de $T_95$ y $T_100$ entre réplicas.
+
+La interfaz reproduce las instantáneas de la réplica 0 a 0,5×, 1×, 2× o 4×. Hay dos vistas: el edificio completo en 3D y el plano de una planta (clic en la planta o su número; Esc vuelve). Al pasar el ratón sobre una persona o puerta aparece una tarjeta con las fórmulas del modelo ya evaluadas; la tecla H activa los textos de ayuda que explican cada cálculo. Es la tarjeta de la que salió el caso de la persona 23 descrito arriba.
+
 == Compilación y ejecución
+Desde `code/`:
+
+```sh
+cargo run --release                     # edificio.toml del directorio actual, con ventana
+cargo run --release -- ruta/plano.toml  # otro plano
+cargo run --release -- --sin-interfaz   # solo resumen y CSV
+```
+
+El primer argumento que no empieza por `--` es la ruta del plano. Si no se da, se busca `./edificio.toml`, y si tampoco existe se usa un edificio de ejemplo (5 plantas con 30 personas por planta, semilla 2026) incluido en el binario, avisando por pantalla. Con varias réplicas, la animación muestra la réplica 0. El entorno de desarrollo se levanta con `devenv shell`.
+
+La documentación se compila desde la raíz del repositorio, porque `main.typ` lee los esqueletos de `docs/uml/`:
+
+```sh
+python3 docs/gen-uml.py                 # regenera docs/uml/*.rs desde el código
+typst compile --root . docs/main.typ
+```
+
 == Ejecuciones realizadas
+#pendiente[Se rellenará cuando se fije el edificio de prueba y las réplicas (ver @sec-experimentos).]
+
 == Resultados
+#pendiente[Se rellenará con la salida de `resultados.csv` de las ejecuciones anteriores.]
+
 == Comparación con el estudio
+#pendiente[Comparación de $T_95$ con el NIST (@sec-pregunta); depende de las ejecuciones y los resultados.]
 
 
 = Conclusiones y trabajo futuro
