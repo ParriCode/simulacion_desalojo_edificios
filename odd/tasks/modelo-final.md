@@ -22,7 +22,7 @@ Rama: `feature/interfaz`. Comando de pruebas: `cd code && cargo test`.
 - T1 [S1-S8] worker: implementar en `code/` (config, system, settings, hover, building3d, edificio.toml, tests). Commit: c76cb9d.
 - T2 [S1-S8] verify independiente (Risk item 3). PASS S1-S8. Commit: —
 - T4 [S10] worker: E1, E3, E4 sobre Bloco A (`experiments/e1/`), métricas por puerta a la calle (primera, última salida, T95 por puerta) en `code/src/result.rs`. Commit: ver L6.
-- T5 [S10] explore NIST TN1839 + worker E2 (`experiments/e2/`). Commit: pendiente.
+- T5 [S10] explore NIST TN1839 + worker E2 (`experiments/e2/`). Commit: ver L7.
 - T3 [S9] worker documentación: Parte II de `docs/main.typ`, `docs/gen-uml.py` → `docs/uml/`, resultados regenerados. Commit: pendiente.
 
 ## Log
@@ -33,3 +33,4 @@ Rama: `feature/interfaz`. Comando de pruebas: `cd code && cargo test`.
 - L4 (verify): PASS S1-S8, 78 tests. El worker rechazaba población 0 (no pedido): revertido por el orquestador, vuelve a valer. Revisión nativa: rechazada por el usuario para este candidato.
 - L5 (usuario): "Recuerda realizar los experimentos, este es el documento" + PDF de Gasparetto et al. (2018).
 - L6 (T4): E1a T95 283,7 ± 4,2 s, T100 464 s (simulacro 173 s); E1b (retardo 30) T95 138 s, T100 267 s; reparto 65,4/34,6 (simulacro 78,1/21,9); E3 +2,1 % (doc esperaba ≈ +20 %); E4 muy sensible a retardo (141 s: +31 %) y k, casi nada a escalera, h_p, anchos y cruce. Plano del Bloco A digitalizado a ojo (ver experiments/e1/README.md).
+- L7 (T5): E2 T95 simulado vs medido: 4A 789 vs 564 (+40 %), 4B 763 vs 631 (+21 %), 5A 607 vs 601 (+1 %), 5B 562 vs 587 (−4 %), 8N 1093 vs 1043 (+5 %), 8S 1008 vs 922 (+9 %). 4 de 6 dentro de ±17 %. Supuestos: ocupación uniforme por planta, plano y anchos supuestos (ver experiments/e2/README.md).
