@@ -1,0 +1,307 @@
+# E1: Bloco A (Gasparetto et al., 2018), planta tipo digitalizada de la Fig. 3.
+# Digitalización y supuestos: ver README.md. Escala: las salas suman 1133 m² (1133 m² por planta alta).
+[edificio]
+plantas = 4
+personas_por_planta = [78, 151, 87, 13]   # tabla 3 (planta baja, 2.ª, 3.ª y 4.ª)
+semilla = 2026
+replicas = 40
+
+[escalera]
+pais = "España"
+altura_planta = 3.7333333333   # 11,20 m / 3 plantas
+
+[parametros]
+retardo_k = 1.5
+retardo_media = 101.0
+ancho_principal = 2.00     # salida 1 (tabla 7)
+ancho_emergencia = 1.65    # salida 2 (tabla 7)
+ancho_resto = 1.0          # puertas de aula (supuesto)
+
+[[sala]]
+nombre = "Escalera 1 (principal)"
+tipo = "escalera_principal"
+x = 0.00
+y = 4.16
+ancho = 4.89
+fondo = 6.25
+
+[[sala]]
+nombre = "Escalera 2 (emergencia)"
+tipo = "escalera_emergencia"
+x = 37.80
+y = 17.18
+ancho = 5.72
+fondo = 5.21
+
+[[sala]]
+nombre = "Pasillo norte"
+tipo = "pasillo"
+x = 4.89
+y = 6.66
+ancho = 32.91
+fondo = 4.79
+
+[[sala]]
+nombre = "Pasillo oeste"
+tipo = "pasillo"
+x = 4.89
+y = 11.45
+ancho = 3.44
+fondo = 10.42
+
+[[sala]]
+nombre = "Pasillo este"
+tipo = "pasillo"
+x = 33.74
+y = 11.45
+ancho = 4.06
+fondo = 10.42
+
+[[sala]]
+nombre = "Pasillo sur"
+tipo = "pasillo"
+x = 4.89
+y = 21.87
+ancho = 32.91
+fondo = 2.70
+
+[[sala]]
+nombre = "Aula N1"
+tipo = "habitacion"
+x = 4.89
+y = 0.00
+ancho = 4.70
+fondo = 6.66
+
+[[sala]]
+nombre = "Aula S1"
+tipo = "habitacion"
+x = 4.89
+y = 24.57
+ancho = 4.70
+fondo = 8.75
+
+[[sala]]
+nombre = "Aula N2"
+tipo = "habitacion"
+x = 9.59
+y = 0.00
+ancho = 4.70
+fondo = 6.66
+
+[[sala]]
+nombre = "Aula S2"
+tipo = "habitacion"
+x = 9.59
+y = 24.57
+ancho = 4.70
+fondo = 8.75
+
+[[sala]]
+nombre = "Aula N3"
+tipo = "habitacion"
+x = 14.29
+y = 0.00
+ancho = 4.70
+fondo = 6.66
+
+[[sala]]
+nombre = "Aula S3"
+tipo = "habitacion"
+x = 14.29
+y = 24.57
+ancho = 4.70
+fondo = 8.75
+
+[[sala]]
+nombre = "Aula N4"
+tipo = "habitacion"
+x = 18.99
+y = 0.00
+ancho = 4.70
+fondo = 6.66
+
+[[sala]]
+nombre = "Aula S4"
+tipo = "habitacion"
+x = 18.99
+y = 24.57
+ancho = 4.70
+fondo = 8.75
+
+[[sala]]
+nombre = "Aula N5"
+tipo = "habitacion"
+x = 23.69
+y = 0.00
+ancho = 4.71
+fondo = 6.66
+
+[[sala]]
+nombre = "Aula S5"
+tipo = "habitacion"
+x = 23.69
+y = 24.57
+ancho = 4.71
+fondo = 8.75
+
+[[sala]]
+nombre = "Aula N6"
+tipo = "habitacion"
+x = 28.40
+y = 0.00
+ancho = 4.70
+fondo = 6.66
+
+[[sala]]
+nombre = "Aula S6"
+tipo = "habitacion"
+x = 28.40
+y = 24.57
+ancho = 4.70
+fondo = 8.75
+
+[[sala]]
+nombre = "Aula N7"
+tipo = "habitacion"
+x = 33.10
+y = 0.00
+ancho = 4.70
+fondo = 6.66
+
+[[sala]]
+nombre = "Aula S7"
+tipo = "habitacion"
+x = 33.10
+y = 24.57
+ancho = 4.70
+fondo = 8.75
+
+[[sala]]
+nombre = "Sala este"
+tipo = "habitacion"
+x = 37.80
+y = 0.00
+ancho = 7.49
+fondo = 17.18
+
+[[sala]]
+nombre = "Sala oeste"
+tipo = "habitacion"
+x = 0.00
+y = 10.41
+ancho = 4.89
+fondo = 22.91
+
+[[conexion]]
+desde = "Pasillo norte"
+hasta = "Escalera 1 (principal)"
+tipo = "puerta"
+ancho = 1.40
+
+[[conexion]]
+desde = "Pasillo este"
+hasta = "Escalera 2 (emergencia)"
+tipo = "puerta"
+ancho = 1.40
+
+[[conexion]]
+desde = "Pasillo norte"
+hasta = "Pasillo oeste"
+tipo = "paso"
+
+[[conexion]]
+desde = "Pasillo norte"
+hasta = "Pasillo este"
+tipo = "paso"
+
+[[conexion]]
+desde = "Pasillo sur"
+hasta = "Pasillo oeste"
+tipo = "paso"
+
+[[conexion]]
+desde = "Pasillo sur"
+hasta = "Pasillo este"
+tipo = "paso"
+
+[[conexion]]
+desde = "Aula N1"
+hasta = "Pasillo norte"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Aula S1"
+hasta = "Pasillo sur"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Aula N2"
+hasta = "Pasillo norte"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Aula S2"
+hasta = "Pasillo sur"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Aula N3"
+hasta = "Pasillo norte"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Aula S3"
+hasta = "Pasillo sur"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Aula N4"
+hasta = "Pasillo norte"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Aula S4"
+hasta = "Pasillo sur"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Aula N5"
+hasta = "Pasillo norte"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Aula S5"
+hasta = "Pasillo sur"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Aula N6"
+hasta = "Pasillo norte"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Aula S6"
+hasta = "Pasillo sur"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Aula N7"
+hasta = "Pasillo norte"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Aula S7"
+hasta = "Pasillo sur"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Sala este"
+hasta = "Pasillo este"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Sala oeste"
+hasta = "Pasillo oeste"
+tipo = "puerta"
+

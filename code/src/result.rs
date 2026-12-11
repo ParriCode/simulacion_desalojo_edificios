@@ -5,7 +5,9 @@
 //! la persona número $ceil(0,95 N)$), $T_100$, medias de evacuación, retardo y
 //! espera total en colas. Para cada puerta a la calle da los evacuados, su
 //! porcentaje, la espera media y máxima en su cola, la cola máxima y el flujo
-//! medio (atendidos / (último fin − primer inicio de servicio)). Para cada
+//! medio (atendidos / (último fin − primer inicio de servicio)), el instante de
+//! la primera y de la última salida y su $T_95$ (persona $ceil(0,95 n)$ de las
+//! $n$ que salieron por ella; vacío si nadie). Para cada
 //! escalera da cuántas personas bajaron desde plantas superiores y cada cuántos
 //! segundos llegó una abajo, de media.
 //!
@@ -20,7 +22,8 @@
 //! $T_95$ y $T_100$ entre réplicas. Los valores ausentes (por ejemplo, el flujo
 //! de una puerta que nadie usó) quedan vacíos. Las filas de las salas son
 //! `atendidos_sala`, `cola_maxima_sala`, `espera_media_sala_s` y
-//! `espera_maxima_sala_s`; las de las puertas interiores, `atendidos_puerta`,
+//! `espera_maxima_sala_s`; las filas por puerta a la calle añaden
+//! `primera_salida_s`, `ultima_salida_s` y `t95_puerta_s`; las de las puertas interiores, `atendidos_puerta`,
 //! `tiempo_ocupada_puerta_s` y `flujo_medio_puerta_interior_pers_s`.
 
 use crate::model::entitys::ExitKind;
@@ -44,6 +47,12 @@ pub struct ExitResult {
     pub max_queue: usize,
     /// Flujo medio en personas/s.
     pub mean_flow: Option<f64>,
+    /// Instante en que salió la primera persona que eligió esta puerta (s).
+    pub first_exit: Option<f64>,
+    /// Instante en que salió la última (s).
+    pub last_exit: Option<f64>,
+    /// Instante en que salió la persona número $ceil(0,95 n)$ de esta puerta (s).
+    pub t95: Option<f64>,
 }
 
 /// Resumen de la cola común de una sala con puertas.
@@ -124,6 +133,14 @@ impl SimulationResult {
                 let door = building.street_door(exit)?;
                 let stats = &building.doors()[door].stats;
                 let queue = &building.servers()[building.street_server(exit)?].stats;
+                let mut times: Vec<f64> = people
+                    .iter()
+                    .filter(|person| person.exit == exit)
+                    .filter_map(|person| person.evacuated_at)
+                    .collect();
+                times.sort_by(|a, b| a.total_cmp(b));
+                let t95 = (!times.is_empty())
+                    .then(|| times[((0.95 * times.len() as f64).ceil() as usize).max(1) - 1]);
                 Some(ExitResult {
                     exit,
                     door,
@@ -133,6 +150,9 @@ impl SimulationResult {
                     max_wait: queue.wait_max,
                     max_queue: queue.max_queue,
                     mean_flow: stats.mean_flow(),
+                    first_exit: times.first().copied(),
+                    last_exit: times.last().copied(),
+                    t95,
                 })
             })
             .collect();
@@ -267,6 +287,9 @@ pub fn write_csv(results: &[SimulationResult], writer: &mut impl Write) -> io::R
                 ("espera_maxima_puerta_s", format!("{:.6}", exit.max_wait)),
                 ("cola_maxima_puerta", exit.max_queue.to_string()),
                 ("flujo_medio_puerta_pers_s", optional(exit.mean_flow)),
+                ("primera_salida_s", optional(exit.first_exit)),
+                ("ultima_salida_s", optional(exit.last_exit)),
+                ("t95_puerta_s", optional(exit.t95)),
             ];
             for (metric, value) in rows {
                 writeln!(writer, "{replica},{metric},{name},{value}")?;
@@ -355,6 +378,30 @@ mod tests {
             (results[0].t95 + results[1].t95) / 2.0
         )));
         assert!(csv.contains("\n0,cola_maxima_puerta,Principal,"));
+
+        // Primera, última y T95 por puerta a la calle, desde las salidas de cada persona.
+        let building = run_headless(Building::new(plan.clone(), 5));
+        for exit in &first.exits {
+            let mut times: Vec<f64> = building
+                .people()
+                .iter()
+                .filter(|p| p.exit == exit.exit)
+                .map(|p| p.evacuated_at.unwrap())
+                .collect();
+            times.sort_by(|a, b| a.total_cmp(b));
+            assert_eq!(times.len(), exit.evacuated);
+            let n = times.len();
+            let k = (0.95 * n as f64).ceil() as usize;
+            assert_eq!(exit.first_exit, Some(times[0]));
+            assert_eq!(exit.last_exit, Some(times[n - 1]));
+            assert_eq!(exit.t95, Some(times[k - 1]));
+            assert!(exit.first_exit <= exit.t95 && exit.t95 <= exit.last_exit);
+            let name = exit.exit.label();
+            assert!(csv.contains(&format!("\n0,primera_salida_s,{name},{:.6}\n", times[0])));
+            assert!(csv.contains(&format!("\n0,ultima_salida_s,{name},{:.6}\n", times[n - 1])));
+            assert!(csv.contains(&format!("\n0,t95_puerta_s,{name},{:.6}\n", times[k - 1])));
+        }
+        assert_eq!(first.t100, first.exits.iter().filter_map(|e| e.last_exit).fold(0.0, f64::max));
         assert!(csv.contains("\n0,intervalo_medio_escalera_s,Emergencia,"));
 
         // Salas: cola común de cada sala con puertas (10 por planta) y puertas
