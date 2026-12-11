@@ -1,7 +1,11 @@
 //! # Menú de ajustes de los parámetros
 //!
 //! Pantalla con todos los campos de `Parameters`, agrupados por decisión del
-//! documento, con su unidad y su valor por defecto. Cada valor se edita como
+//! documento, con su unidad y su valor por defecto. Incluye el perfil de la
+//! escalera: un selector de país (`SettingsForm::set_country`, que repone las
+//! medidas $c$, $H$, $w$ y $h_p$ del estándar de ese país) y esas cuatro
+//! medidas, editables. `probabilidad_principal` y `tiempo_cruce` son opcionales:
+//! vacío o «auto» es no fijarlos (logística y $1 / (f dot W)$). Cada valor se edita como
 //! texto (`SettingsForm`): clic para enfocarlo, cifras con coma o punto,
 //! RETROCESO para borrar, ENTER para confirmar y TAB para pasar al siguiente;
 //! los botones «-» y «+» lo mueven un paso.
@@ -14,7 +18,7 @@
 //! valores del documento (hay que aplicarlos) y «Cancelar» descarta los cambios.
 
 use super::{ACCENT, MUTED, OUTLINE, button, fit_text, right_text};
-use crate::model::config::{FloorPlan, Parameters};
+use crate::model::config::{FloorPlan, Pais, Parameters};
 use crate::model::system::Building;
 use crate::result::SimulationResult;
 use crate::simulation::Simulation;
@@ -31,39 +35,86 @@ pub struct Field {
     pub step: f64,
     /// Índice del grupo en `GROUPS`.
     pub group: usize,
-    pub get: fn(&Parameters) -> f64,
-    pub set: fn(&mut Parameters, f64),
+    /// Si puede quedar sin fijar (`None`: texto vacío o «auto»).
+    pub optional: bool,
+    pub get: fn(&Parameters) -> Option<f64>,
+    pub set: fn(&mut Parameters, Option<f64>),
 }
 
 /// Decisiones del documento a las que pertenecen los parámetros.
-pub const GROUPS: [&str; 5] = [
+pub const GROUPS: [&str; 6] = [
     "Retardo de reacción (D5)",
     "Elección de salida (D10)",
     "Velocidad en planta (D8)",
     "Escalera (D9)",
     "Puertas (D12 / D1)",
+    "Perfil de la escalera (D1)",
 ];
+
+/// Índice en `GROUPS` del perfil de la escalera, que depende del país.
+const PROFILE_GROUP: usize = 5;
+/// Texto de un parámetro opcional sin fijar.
+const AUTO: &str = "auto";
 
 macro_rules! field {
     ($name:ident, $label:expr, $unit:expr, $step:expr, $group:expr) => {
+        field!($name, $label, $unit, $step, $group, $name)
+    };
+    // Medida del perfil de la escalera (`Parameters::escalera`).
+    (profile $name:ident, $label:expr, $unit:expr, $step:expr) => {
+        Field {
+            name: stringify!($name),
+            label: $label,
+            unit: $unit,
+            step: $step,
+            group: PROFILE_GROUP,
+            optional: false,
+            get: |p| Some(p.escalera.$name),
+            set: |p, value| {
+                if let Some(value) = value {
+                    p.escalera.$name = value;
+                }
+            },
+        }
+    };
+    // Parámetro opcional.
+    (optional $name:ident, $label:expr, $unit:expr, $step:expr, $group:expr) => {
         Field {
             name: stringify!($name),
             label: $label,
             unit: $unit,
             step: $step,
             group: $group,
+            optional: true,
             get: |p| p.$name,
             set: |p, value| p.$name = value,
+        }
+    };
+    ($name:ident, $label:expr, $unit:expr, $step:expr, $group:expr, $field:ident) => {
+        Field {
+            name: stringify!($name),
+            label: $label,
+            unit: $unit,
+            step: $step,
+            group: $group,
+            optional: false,
+            get: |p| Some(p.$field),
+            set: |p, value| {
+                if let Some(value) = value {
+                    p.$field = value;
+                }
+            },
         }
     };
 }
 
 /// Todos los campos de `Parameters`, en el orden del TOML.
-pub const FIELDS: [Field; 17] = [
+pub const FIELDS: &[Field] = &[
     field!(retardo_media, "Media del retardo R", "s", 1.0, 0),
     field!(retardo_k, "Forma k de la Gamma", "-", 0.1, 0),
     field!(logistica_a, "Ordenada a de la logística", "-", 0.01, 1),
     field!(logistica_b, "Pendiente b de la logística", "-", 0.01, 1),
+    field!(optional probabilidad_principal, "p_princ fijo (auto: logística)", "-", 0.05, 1),
     field!(velocidad_libre, "Velocidad si D <= umbral", "m/s", 0.1, 2),
     field!(velocidad_densidad, "Constante de la recta", "m/s", 0.1, 2),
     field!(coeficiente_densidad, "Coeficiente de D", "m²/pers", 0.01, 2),
@@ -77,11 +128,21 @@ pub const FIELDS: [Field; 17] = [
     field!(ancho_principal, "Puerta calle principal", "m", 0.05, 4),
     field!(ancho_emergencia, "Puerta calle emergencia", "m", 0.05, 4),
     field!(ancho_resto, "Puertas sin ancho propio", "m", 0.05, 4),
+    field!(optional tiempo_cruce, "Cruce fijo (auto: 1/(f*W))", "s", 0.01, 4),
+    field!(profile altura_planta, "Altura entre plantas h_p", "m", 0.05),
+    field!(profile contrahuella, "Contrahuella máxima c", "m", 0.005),
+    field!(profile huella, "Huella H", "m", 0.01),
+    field!(profile ancho, "Ancho w", "m", 0.05),
 ];
 
 /// Lee un número con coma o punto decimal.
 pub fn parse_number(text: &str) -> Option<f64> {
     text.trim().replace(',', ".").parse::<f64>().ok().filter(|value| value.is_finite())
+}
+
+/// Texto de un valor de campo: número o «auto» si no está fijado.
+pub fn format_field(value: Option<f64>) -> String {
+    value.map_or_else(|| AUTO.to_owned(), format_number)
 }
 
 /// Número con coma decimal, sin ceros sobrantes ni ruido de redondeo.
@@ -96,6 +157,8 @@ pub fn format_number(value: f64) -> String {
 pub struct SettingsForm {
     /// Texto de cada campo de `FIELDS`.
     pub texts: Vec<String>,
+    /// País del perfil de escalera.
+    pub pais: Pais,
     /// Campo que recibe el teclado.
     pub focus: Option<usize>,
     /// Último error al aplicar.
@@ -105,7 +168,8 @@ pub struct SettingsForm {
 impl SettingsForm {
     pub fn new(params: &Parameters) -> Self {
         Self {
-            texts: FIELDS.iter().map(|field| format_number((field.get)(params))).collect(),
+            texts: FIELDS.iter().map(|field| format_field((field.get)(params))).collect(),
+            pais: params.escalera.pais,
             focus: None,
             error: None,
         }
@@ -116,12 +180,33 @@ impl SettingsForm {
         *self = Self::new(&Parameters::default());
     }
 
+    /// Cambia de país y repone las medidas del perfil de la escalera a las
+    /// estándar de ese país (se aplican con «Aplicar»).
+    pub fn set_country(&mut self, pais: Pais) {
+        self.pais = pais;
+        let standard = Parameters { escalera: pais.standard(), ..Parameters::default() };
+        for (field, text) in FIELDS.iter().zip(&mut self.texts) {
+            if field.group == PROFILE_GROUP {
+                *text = format_field((field.get)(&standard));
+            }
+        }
+    }
+
+    /// Pasa al país siguiente de `Pais::ALL`.
+    pub fn next_country(&mut self) {
+        let current = Pais::ALL.iter().position(|&pais| pais == self.pais).unwrap_or(0);
+        self.set_country(Pais::ALL[(current + 1) % Pais::ALL.len()]);
+    }
+
     /// Escribe un carácter en el campo enfocado: cifras, coma, punto o signo.
     pub fn type_char(&mut self, character: char) {
         if let Some(index) = self.focus
             && (character.is_ascii_digit() || matches!(character, ',' | '.' | '-'))
-            && self.texts[index].len() < 16
+            && (self.texts[index].len() < 16 || self.texts[index] == AUTO)
         {
+            if self.texts[index] == AUTO {
+                self.texts[index].clear();
+            }
             self.texts[index].push(character);
         }
     }
@@ -142,14 +227,24 @@ impl SettingsForm {
     /// Parámetros escritos, validados con las reglas del TOML.
     pub fn params(&self) -> Result<Parameters, String> {
         let mut params = Parameters::default();
+        params.escalera.pais = self.pais;
         for (field, text) in FIELDS.iter().zip(&self.texts) {
-            let value = parse_number(text)
-                .ok_or_else(|| format!("{}: «{}» no es un número", field.name, text.trim()))?;
-            (field.set)(&mut params, value);
+            (field.set)(&mut params, read_field(field, text)?);
         }
         crate::model::config::validate_params(&params)?;
         Ok(params)
     }
+}
+
+/// Valor de un campo: un número o, si es opcional, «auto» o vacío (`None`).
+fn read_field(field: &Field, text: &str) -> Result<Option<f64>, String> {
+    let trimmed = text.trim();
+    if field.optional && (trimmed.is_empty() || trimmed.eq_ignore_ascii_case(AUTO)) {
+        return Ok(None);
+    }
+    parse_number(trimmed)
+        .map(Some)
+        .ok_or_else(|| format!("{}: «{trimmed}» no es un número", field.name))
 }
 
 /// Vuelve a simular con la misma planta y semilla y los parámetros dados.
@@ -189,8 +284,8 @@ pub enum Action {
     Cancel,
 }
 
-const ROW: f32 = 44.0;
-const GROUP_GAP: f32 = 38.0;
+const ROW: f32 = 40.0;
+const GROUP_GAP: f32 = 34.0;
 const ERROR: Color = Color::new(1.0, 0.42, 0.36, 1.0);
 
 /// Teclado del menú: texto del campo enfocado, RETROCESO, ENTER, TAB y ESC.
@@ -236,7 +331,7 @@ fn draw_field(form: &mut SettingsForm, index: usize, x: f32, y: f32, width: f32,
     let border = if focused || hover { ACCENT } else { OUTLINE };
     draw_rectangle_lines(edit.x, edit.y, edit.w, edit.h, 2.0, border);
     let text = &form.texts[index];
-    let changed = parse_number(text) != Some(default);
+    let changed = read_field(field, text).ok() != Some(default);
     let caret = if focused && (get_time() * 2.0) as i64 % 2 == 0 { "_" } else { "" };
     draw_text(
         format!("{}{caret}", fit_text(text, edit.w - 22.0, 19.0)),
@@ -255,7 +350,7 @@ fn draw_field(form: &mut SettingsForm, index: usize, x: f32, y: f32, width: f32,
         *clicked = true;
     }
     draw_text(field.unit, x + 410.0, y + 24.0, 16.0, MUTED);
-    right_text(&format!("pred. {}", format_number(default)), x + width, y + 24.0, 16.0, MUTED);
+    right_text(&format!("pred. {}", format_field(default)), x + width, y + 24.0, 16.0, MUTED);
 }
 
 /// Dibuja la pantalla de ajustes y devuelve lo pedido.
@@ -275,8 +370,8 @@ pub fn draw(form: &mut SettingsForm, seed: u64) -> Action {
 
     let gap = 48.0;
     let width = (screen_width() - 96.0 - gap) / 2.0;
-    // Retardo, elección y planta a la izquierda; escalera y puertas a la derecha.
-    let columns = [(48.0, 0..3), (48.0 + width + gap, 3..5)];
+    // Retardo, elección y planta a la izquierda; escalera, su perfil y puertas a la derecha.
+    let columns = [(48.0, vec![0, 1, 2]), (48.0 + width + gap, vec![3, PROFILE_GROUP, 4])];
     let mut clicked = false;
     for (x, groups) in columns {
         let mut y = 112.0;
@@ -284,11 +379,20 @@ pub fn draw(form: &mut SettingsForm, seed: u64) -> Action {
             draw_text(GROUPS[group], x, y + 22.0, 22.0, ACCENT);
             draw_line(x, y + 30.0, x + width, y + 30.0, 1.0, OUTLINE);
             y += GROUP_GAP;
+            if group == PROFILE_GROUP {
+                draw_text("pais", x, y + 17.0, 18.0, WHITE);
+                draw_text("Estándar de este país", x, y + 35.0, 15.0, MUTED);
+                if button(form.pais.label(), Rect::new(x + 214.0, y + 4.0, 188.0, 30.0)) {
+                    form.next_country();
+                    clicked = true;
+                }
+                y += ROW;
+            }
             for index in (0..FIELDS.len()).filter(|&i| FIELDS[i].group == group) {
                 draw_field(form, index, x, y, width, &mut clicked);
                 y += ROW;
             }
-            y += 14.0;
+            y += 10.0;
         }
     }
 
@@ -360,9 +464,75 @@ mod tests {
         let mut names: Vec<_> = FIELDS.iter().map(|field| field.name).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 17);
+        // Un campo por parámetro editable, sin repetidos.
+        assert_eq!(names.len(), FIELDS.len());
+        for name in ["altura_planta", "contrahuella", "huella", "ancho", "probabilidad_principal", "tiempo_cruce"] {
+            assert!(names.contains(&name), "{name}");
+        }
         assert_eq!(form.texts[index("coeficiente_densidad")], "0,266");
         assert!(FIELDS.iter().all(|field| field.group < GROUPS.len() && !field.unit.is_empty()));
+    }
+
+    #[test]
+    fn country_resets_profile_and_profile_values_are_editable() {
+        let mut form = SettingsForm::new(&Parameters::default());
+        assert_eq!(form.texts[index("contrahuella")], "0,175");
+        assert_eq!(form.texts[index("altura_planta")], "3,5");
+        form.texts[index("contrahuella")] = "0,18".to_owned();
+        form.texts[index("huella")] = "0,3".to_owned();
+        form.texts[index("ancho")] = "1,2".to_owned();
+        form.texts[index("altura_planta")] = "3,73".to_owned();
+        let profile = form.params().unwrap().escalera;
+        assert_eq!((profile.contrahuella, profile.huella, profile.ancho, profile.altura_planta), (0.18, 0.3, 1.2, 3.73));
+        // Cambiar de país repone el perfil estándar y no toca el resto.
+        form.texts[index("flujo_puerta")] = "2".to_owned();
+        form.set_country(Pais::Espana);
+        assert_eq!(form.params().unwrap().escalera, Pais::Espana.standard());
+        assert_eq!(form.params().unwrap().flujo_puerta, 2.0);
+        // Valores no positivos se rechazan con el mensaje del TOML.
+        form.texts[index("huella")] = "0".to_owned();
+        assert_eq!(form.params().unwrap_err(), "El parámetro huella debe ser positivo");
+    }
+
+    #[test]
+    fn optional_fields_accept_auto_or_empty() {
+        let mut form = SettingsForm::new(&Parameters::default());
+        let (probability, crossing) = (index("probabilidad_principal"), index("tiempo_cruce"));
+        assert_eq!((form.texts[probability].as_str(), form.texts[crossing].as_str()), ("auto", "auto"));
+        let params = form.params().unwrap();
+        assert_eq!((params.probabilidad_principal, params.tiempo_cruce), (None, None));
+        form.focus = Some(probability);
+        form.type_char('1');
+        assert_eq!(form.texts[probability], "1");
+        form.texts[crossing] = "0,93".to_owned();
+        let params = form.params().unwrap();
+        assert_eq!((params.probabilidad_principal, params.tiempo_cruce), (Some(1.0), Some(0.93)));
+        form.texts[crossing] = " ".to_owned();
+        assert_eq!(form.params().unwrap().tiempo_cruce, None);
+        form.texts[probability] = "2".to_owned();
+        assert_eq!(form.params().unwrap_err(), "probabilidad_principal debe estar entre 0 y 1");
+        // Los campos obligatorios no admiten «auto».
+        form.texts[probability] = "auto".to_owned();
+        form.texts[index("flujo_puerta")] = "auto".to_owned();
+        assert_eq!(form.params().unwrap_err(), "flujo_puerta: «auto» no es un número");
+    }
+
+    #[test]
+    fn applying_a_new_stair_profile_reruns_with_it() {
+        let mut simulation = example();
+        let mut result = SimulationResult::from_building(simulation.building()).unwrap();
+        let before = result.clone();
+        let mut form = SettingsForm::new(&simulation.building().plan().params);
+        form.texts[index("altura_planta")] = "7".to_owned();
+        form.texts[index("tiempo_cruce")] = "2".to_owned();
+        form.texts[index("probabilidad_principal")] = "1".to_owned();
+        assert!(apply(&mut form, &mut simulation, &mut result));
+        let building = simulation.building();
+        assert_eq!(building.plan().params.escalera.altura_planta, 7.0);
+        assert!(building.plan().stair_length_per_floor() > 9.75);
+        assert!(building.doors().iter().all(|door| door.service == 2.0));
+        assert!(building.people().iter().all(|p| p.exit == ExitKind::Main));
+        assert!(result.t100 > before.t100);
     }
 
     #[test]

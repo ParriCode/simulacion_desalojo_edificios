@@ -49,9 +49,9 @@
 //! esté libre; quien tiene la puerta ocupada conserva su puesto. Se repite con
 //! el resto de la cola hasta que nadie más puede empezar, así que nunca hay más
 //! de $c$ personas en servicio en una sala. *Inicio de servicio* (`start_service`):
-//! ocupa el canal durante $t = d / v(D) + 1 / ("flujo" dot W)$, con $d$ la
-//! recta de su posición al punto de la puerta y $v(D)$ con la densidad de la
-//! sala en ese instante; anota su espera. *Fin de servicio* (`service_end`): la
+//! ocupa el canal durante $s = 1 / ("flujo" dot W)$ (o `tiempo_cruce`, si se
+//! fija): andar hasta la puerta ya se hizo en el tramo anterior, sin canal, así
+//! que el servicio es solo cruzarla; anota su espera. *Fin de servicio* (`service_end`): la
 //! persona ha cruzado; tras una puerta interior se programa su Llegada a nodo
 //! al otro lado y, tras la puerta a la calle, queda evacuada. Al quedar libre
 //! la puerta se atiende de nuevo la cola de la sala que dejó y la de la sala
@@ -81,7 +81,11 @@ pub fn reaction_distribution(params: &Parameters) -> Gamma<f64> {
 
 /// Probabilidad de elegir la principal (D10) con distancias $d_P$ y $d_E$.
 /// Casos límite: $d_P = d_E = 0$ da $R = 1$; $d_P = 0$ da 1; $d_E = 0$ da 0.
+/// Si `probabilidad_principal` está fijada, es esa constante.
 pub fn main_exit_probability(params: &Parameters, d_main: f64, d_emergency: f64) -> f64 {
+    if let Some(fixed) = params.probabilidad_principal {
+        return fixed;
+    }
     let ratio = match (d_main == 0.0, d_emergency == 0.0) {
         (true, true) => 1.0,
         (true, false) => return 1.0,
@@ -166,6 +170,7 @@ impl Building {
                         DoorKind::Interior { connection: global },
                         width,
                         params.flujo_puerta,
+                        params.tiempo_cruce,
                     ));
                 }
             }
@@ -192,7 +197,7 @@ impl Building {
                 street_doors[slot] = Some(doors.len());
                 street_servers[slot] = Some(servers.len());
                 servers.push(Server::new(ServerKind::Street(exit), vec![doors.len()]));
-                doors.push(Door::new(DoorKind::Street(exit), width, params.flujo_puerta));
+                doors.push(Door::new(DoorKind::Street(exit), width, params.flujo_puerta, params.tiempo_cruce));
             }
         }
 
@@ -212,11 +217,11 @@ impl Building {
         let length_per_floor = plan.stair_length_per_floor();
 
         let reaction = reaction_distribution(&params);
-        let mut people = Vec::with_capacity(plan.floors * plan.people_per_floor);
+        let mut people = Vec::with_capacity(plan.population());
         let mut occupancy = vec![0; plan.floors * n];
         let mut events = EventQueue::default();
         for floor in 0..plan.floors {
-            for _ in 0..plan.people_per_floor {
+            for _ in 0..plan.people_per_floor[floor] {
                 // Sorteos (1) y (2): habitación y retardo.
                 let local = rooms[rng.random_range(0..rooms.len())];
                 let node = floor * n + local;
@@ -496,8 +501,9 @@ impl Building {
         }
     }
 
-    /// Inicio de servicio: ocupa el canal `door` durante
-    /// $d / v(D) + 1 / ("flujo" dot W)$.
+    /// Inicio de servicio: ocupa el canal `door` durante $s$. La persona ya está
+    /// en el punto de la puerta (el tramo anterior no ocupa canal), así que
+    /// `walk` es 0.
     fn start_service(&mut self, id: usize, server: usize, door: usize) {
         let now = self.time;
         let Location::InQueue { node, at, .. } = self.people[id].location else {
@@ -582,7 +588,7 @@ pub(crate) mod tests {
     /// Planta de una sola habitación unida a la escalera principal.
     pub(crate) fn plan(extra_params: &str, people: usize, floors: usize, rooms: &str) -> FloorPlan {
         let text = format!(
-            "[edificio]\nplantas = {floors}\npersonas_por_planta = {people}\naltura = 7.0\n\
+            "[edificio]\nplantas = {floors}\npersonas_por_planta = {people}\n\
              [parametros]\n{extra_params}\n{rooms}"
         );
         FloorPlan::from_toml(&text).unwrap()
@@ -1078,11 +1084,17 @@ tipo = "paso"
         let mut rng = StdRng::seed_from_u64(11);
         let speeds: Vec<f64> = (0..50_000).map(|_| sample_stair_speed(&params, &mut rng)).collect();
         assert!(speeds.iter().all(|v| (0.07..=1.7).contains(v)));
-        let mean = speeds.iter().sum::<f64>() / speeds.len() as f64;
-        assert!((mean - 0.44).abs() < 0.02, "media {mean}");
+        // Normal(0,51; 0,18) truncada: media armónica 0,44 m/s (D9) y aritmética 0,51.
+        let n = speeds.len() as f64;
+        let harmonic = n / speeds.iter().map(|v| 1.0 / v).sum::<f64>();
+        let mean = speeds.iter().sum::<f64>() / n;
+        assert!((harmonic - 0.44).abs() < 0.02, "media armónica {harmonic}");
+        assert!((mean - 0.51).abs() < 0.02, "media aritmética {mean}");
 
-        // 3 plantas, h = 7 m → ℓ = 3,5 m.
+        // Perfil español por defecto: ℓ ≈ 9,75 m por planta.
+        let length = 20.0 * (3.5f64 / 20.0).hypot(0.28) + std::f64::consts::PI;
         let mut building = Building::new(plan("", 10, 3, ROOM_TO_STAIR), 13);
+        assert!((building.plan().stair_length_per_floor() - length).abs() < 1e-12);
         building.run_to_end();
         for person in building.people() {
             let (v, t) = (person.stair_speed, person.stair_time);
@@ -1090,7 +1102,7 @@ tipo = "paso"
             if person.floor == 0 {
                 assert_eq!(t, 0.0);
             } else {
-                assert!((t - person.floor as f64 * 3.5 / v).abs() < 1e-12);
+                assert!((t - person.floor as f64 * length / v).abs() < 1e-12);
             }
         }
         assert_eq!(building.stairs()[0].arrivals.len(), 20);
@@ -1233,6 +1245,48 @@ tipo = "puerta"
         after.run_to_end();
         // Recorrer la réplica no cambia lo decidido en t = 0.
         assert_eq!(decisions(&before), decisions(&after));
+    }
+
+    #[test]
+    fn fixed_main_probability_sends_everyone_to_the_main_exit() {
+        let sample = |extra: &str| Building::new(plan(extra, 40, 2, TWO_EXITS), 5);
+        let fixed = sample("probabilidad_principal = 1.0");
+        assert!(fixed.people().iter().all(|p| p.exit == ExitKind::Main && p.p_main == 1.0));
+        let none = sample("probabilidad_principal = 0.0");
+        assert!(none.people().iter().all(|p| p.exit == ExitKind::Emergency && p.p_main == 0.0));
+        // Sin fijar, la logística reparte entre las dos salidas.
+        let logistic = sample("");
+        assert!(logistic.people().iter().any(|p| p.exit == ExitKind::Emergency));
+        assert!(logistic.people().iter().all(|p| p.p_main > 0.0 && p.p_main < 1.0));
+    }
+
+    #[test]
+    fn fixed_crossing_time_replaces_the_door_service_time() {
+        let building = Building::new(plan("tiempo_cruce = 0.93", 5, 1, TWO_EXITS), 5);
+        assert!(!building.doors().is_empty());
+        assert!(building.doors().iter().all(|door| door.service == 0.93));
+        assert!(building.street_door(ExitKind::Main).is_some());
+        // Sin fijar: 1/(flujo·W).
+        let normal = Building::new(plan("", 5, 1, TWO_EXITS), 5);
+        assert!(normal.doors().iter().all(|door| (door.service - 1.0 / (1.03 * door.width)).abs() < 1e-12));
+    }
+
+    #[test]
+    fn per_floor_population_creates_that_many_people_on_each_floor() {
+        let text = format!(
+            "[edificio]\nplantas = 3\npersonas_por_planta = [4, 0, 2]\n{}",
+            "[[sala]]\nnombre = \"Sala\"\ntipo = \"habitacion\"\nx = 0.0\ny = 0.0\nancho = 10.0\nfondo = 10.0\n\
+             [[sala]]\nnombre = \"E\"\ntipo = \"escalera_principal\"\nx = 10.0\ny = 0.0\nancho = 10.0\nfondo = 10.0\n\
+             [[conexion]]\ndesde = \"Sala\"\nhasta = \"E\"\ntipo = \"paso\"\n"
+        );
+        let plan = FloorPlan::from_toml(&text).unwrap();
+        assert_eq!(plan.population(), 6);
+        let mut building = Building::new(plan, 4);
+        let count = |floor| building.people().iter().filter(|p| p.floor == floor).count();
+        assert_eq!((count(0), count(1), count(2)), (4, 0, 2));
+        building.run_to_end();
+        // T95 usa el total: persona ceil(0,95 · 6) = 6.
+        assert_eq!(building.t95(), building.t100());
     }
 
     #[test]

@@ -93,8 +93,8 @@ impl Geometry {
         let max_x = plan.nodes.iter().map(|n| n.x + n.width).fold(f64::NEG_INFINITY, f64::max);
         let max_y = plan.nodes.iter().map(|n| n.y + n.depth).fold(f64::NEG_INFINITY, f64::max);
         let (width, depth) = ((max_x - min_x) as f32, (max_y - min_y) as f32);
-        let length = plan.stair_length_per_floor() as f32;
-        let storey = if length > 0.0 { length } else { 3.5 } * STOREY_ZOOM;
+        // La losa se separa la altura entre plantas h_p, no el recorrido ell.
+        let storey = plan.params.escalera.altura_planta as f32 * STOREY_ZOOM;
         let mut shafts = Vec::new();
         for (exit, landing) in [(ExitKind::Main, plan.main_stair), (ExitKind::Emergency, plan.emergency_stair)] {
             let Some(landing) = landing else { continue };

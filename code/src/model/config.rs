@@ -23,6 +23,15 @@
 //! salen $d_P$, $d_E$ (`distances_to`) y la ruta fija (`route`); `path_legs`
 //! da los tramos de una ruta, cuya suma es esa distancia.
 //!
+//! ## Escalera (D1, D9)
+//!
+//! `[escalera]` es opcional: `pais` (España por defecto) da el perfil estándar
+//! de peldaños ($c$ contrahuella máxima, $H$ huella, $w$ ancho y $h_p$ altura
+//! entre plantas) y `altura_planta`, `contrahuella`, `huella` y `ancho` lo
+//! sustituyen. Con $n = ceil(h_p / c)$ peldaños por planta, el recorrido por
+//! planta es $ell = n sqrt((h_p / n)^2 + H^2) + pi w$ (`StairProfile`). Para
+//! añadir un país basta una variante de `Pais` y su rama en `Pais::standard`.
+//!
 //! `[parametros]` es opcional: cualquier valor omitido toma el del documento.
 //! `FloorPlan::from_config` comprueba que la descripción es coherente, que cada
 //! conexión une salas con pared común y que toda habitación llega a alguna
@@ -35,6 +44,7 @@
 
 use serde::Deserialize;
 use std::collections::HashMap;
+use std::f64::consts::PI;
 
 /// Tolerancia para decidir que dos bordes coinciden (m).
 const EPS: f64 = 1e-6;
@@ -121,20 +131,133 @@ pub struct ConnectionSpec {
 pub struct BuildingSection {
     /// $N_f$, número de plantas (la planta 0 es la baja).
     pub plantas: usize,
-    /// $N_p$, personas por planta.
-    pub personas_por_planta: usize,
-    /// $h$, altura desde el suelo de la planta baja hasta el de la más alta (m).
-    pub altura: f64,
+    /// $N_p$: un entero (las mismas personas en cada planta) o una lista con
+    /// las de cada planta, de la baja a la más alta.
+    pub personas_por_planta: Population,
     /// Semilla de la primera réplica; si se omite se elige al azar.
     #[serde(default)]
     pub semilla: Option<u64>,
     /// Número de réplicas; cada una usa la semilla anterior más uno.
-    #[serde(default = "one")]
+    #[serde(default = "default_replicas")]
     pub replicas: usize,
 }
 
-fn one() -> usize {
-    1
+/// Réplicas por configuración (documento, condiciones de simulación).
+pub const DEFAULT_REPLICAS: usize = 40;
+
+fn default_replicas() -> usize {
+    DEFAULT_REPLICAS
+}
+
+/// Población: igual en todas las plantas o una cifra por planta.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum Population {
+    Uniform(usize),
+    PerFloor(Vec<usize>),
+}
+
+impl Population {
+    /// Personas de cada una de las `floors` plantas.
+    pub fn per_floor(&self, floors: usize) -> Result<Vec<usize>, String> {
+        match self {
+            Population::Uniform(count) => Ok(vec![*count; floors]),
+            Population::PerFloor(list) if list.len() == floors => Ok(list.clone()),
+            Population::PerFloor(list) => Err(format!(
+                "personas_por_planta tiene {} valores pero el edificio tiene {floors} plantas",
+                list.len()
+            )),
+        }
+    }
+}
+
+/// País cuyo perfil estándar de escalera se usa por defecto.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+pub enum Pais {
+    #[default]
+    #[serde(rename = "España")]
+    Espana,
+}
+
+impl Pais {
+    /// Todos los países disponibles.
+    pub const ALL: [Pais; 1] = [Pais::Espana];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Pais::Espana => "España",
+        }
+    }
+
+    /// Perfil estándar del país: para añadir uno, una rama más.
+    pub fn standard(self) -> StairProfile {
+        match self {
+            Pais::Espana => StairProfile {
+                pais: self,
+                contrahuella: 0.175,
+                huella: 0.28,
+                ancho: 1.0,
+                altura_planta: 3.5,
+            },
+        }
+    }
+}
+
+/// Perfil de la escalera: país de origen y medidas efectivas (m).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StairProfile {
+    pub pais: Pais,
+    /// $c$, contrahuella máxima.
+    pub contrahuella: f64,
+    /// $H$, huella.
+    pub huella: f64,
+    /// $w$, ancho.
+    pub ancho: f64,
+    /// $h_p$, altura entre plantas.
+    pub altura_planta: f64,
+}
+
+impl Default for StairProfile {
+    fn default() -> Self {
+        Pais::default().standard()
+    }
+}
+
+impl StairProfile {
+    /// $n = ceil(h_p / c)$ peldaños por planta (con tolerancia al redondeo).
+    pub fn steps(&self) -> usize {
+        ((self.altura_planta / self.contrahuella) - 1e-9).ceil().max(1.0) as usize
+    }
+
+    /// $ell = n sqrt((h_p / n)^2 + H^2) + pi w$: recorrido de escalera por planta (m).
+    pub fn length_per_floor(&self) -> f64 {
+        let n = self.steps() as f64;
+        n * (self.altura_planta / n).hypot(self.huella) + PI * self.ancho
+    }
+}
+
+/// Sección `[escalera]`: país y medidas que sustituyen a las de su perfil.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct StairSection {
+    pub pais: Pais,
+    pub altura_planta: Option<f64>,
+    pub contrahuella: Option<f64>,
+    pub huella: Option<f64>,
+    pub ancho: Option<f64>,
+}
+
+impl StairSection {
+    pub fn profile(&self) -> StairProfile {
+        let standard = self.pais.standard();
+        StairProfile {
+            pais: self.pais,
+            contrahuella: self.contrahuella.unwrap_or(standard.contrahuella),
+            huella: self.huella.unwrap_or(standard.huella),
+            ancho: self.ancho.unwrap_or(standard.ancho),
+            altura_planta: self.altura_planta.unwrap_or(standard.altura_planta),
+        }
+    }
 }
 
 /// Parámetros del modelo; los valores por defecto son los del documento.
@@ -170,6 +293,13 @@ pub struct Parameters {
     pub ancho_principal: f64,
     pub ancho_emergencia: f64,
     pub ancho_resto: f64,
+    /// $p_"princ"$ constante en [0, 1]; si se omite, la logística (D10).
+    pub probabilidad_principal: Option<f64>,
+    /// Tiempo fijo de cruce de toda puerta (s); si se omite, $1 / (flujo dot W)$.
+    pub tiempo_cruce: Option<f64>,
+    /// Perfil de la escalera (viene de `[escalera]`, no de `[parametros]`).
+    #[serde(skip)]
+    pub escalera: StairProfile,
 }
 
 impl Default for Parameters {
@@ -184,14 +314,17 @@ impl Default for Parameters {
             coeficiente_densidad: 0.266,
             umbral_densidad: 0.54,
             velocidad_minima: 0.1,
-            escalera_media: 0.44,
-            escalera_desviacion: 0.19,
+            escalera_media: 0.51,
+            escalera_desviacion: 0.18,
             escalera_min: 0.07,
             escalera_max: 1.7,
             flujo_puerta: 1.03,
             ancho_principal: 0.8,
             ancho_emergencia: 0.8,
             ancho_resto: 0.8,
+            probabilidad_principal: None,
+            tiempo_cruce: None,
+            escalera: StairProfile::default(),
         }
     }
 }
@@ -201,6 +334,8 @@ impl Default for Parameters {
 #[serde(deny_unknown_fields)]
 pub struct BuildingConfig {
     pub edificio: BuildingSection,
+    #[serde(default)]
+    pub escalera: StairSection,
     #[serde(default)]
     pub parametros: Parameters,
     pub sala: Vec<RoomSpec>,
@@ -295,8 +430,8 @@ impl ConnectionTemplate {
 #[derive(Debug, Clone)]
 pub struct FloorPlan {
     pub floors: usize,
-    pub people_per_floor: usize,
-    pub height: f64,
+    /// Personas de cada planta, de la baja a la más alta.
+    pub people_per_floor: Vec<usize>,
     pub seed: Option<u64>,
     pub replicas: usize,
     pub params: Parameters,
@@ -315,7 +450,8 @@ impl FloorPlan {
     pub fn from_config(config: BuildingConfig) -> Result<Self, String> {
         let BuildingConfig {
             edificio,
-            parametros: params,
+            escalera,
+            parametros: mut params,
             sala,
             conexion,
         } = config;
@@ -325,12 +461,9 @@ impl FloorPlan {
         if edificio.replicas == 0 {
             return Err("Se necesita al menos una réplica".into());
         }
-        if !(edificio.altura >= 0.0 && edificio.altura.is_finite())
-            || (edificio.plantas > 1 && edificio.altura <= 0.0)
-        {
-            return Err("La altura debe ser positiva si hay más de una planta".into());
-        }
+        params.escalera = escalera.profile();
         validate_params(&params)?;
+        let people = edificio.personas_por_planta.per_floor(edificio.plantas)?;
 
         let mut index = HashMap::new();
         let mut nodes = Vec::with_capacity(sala.len());
@@ -365,9 +498,7 @@ impl FloorPlan {
         if main_stair.is_none() && emergency_stair.is_none() {
             return Err("Falta una sala de tipo escalera_principal o escalera_emergencia".into());
         }
-        if edificio.personas_por_planta > 0
-            && !nodes.iter().any(|node| node.kind == NodeKind::Habitacion)
-        {
+        if !nodes.iter().any(|node| node.kind == NodeKind::Habitacion) {
             return Err("Hay personas pero ninguna sala de tipo habitacion".into());
         }
 
@@ -435,8 +566,7 @@ impl FloorPlan {
 
         let plan = Self {
             floors: edificio.plantas,
-            people_per_floor: edificio.personas_por_planta,
-            height: edificio.altura,
+            people_per_floor: people,
             seed: edificio.semilla,
             replicas: edificio.replicas,
             params,
@@ -472,13 +602,14 @@ impl FloorPlan {
         Ok(plan)
     }
 
-    /// Longitud de escalera por planta, $ell = h / (N_f - 1)$ (0 con una planta).
+    /// Población total $N$.
+    pub fn population(&self) -> usize {
+        self.people_per_floor.iter().sum()
+    }
+
+    /// Recorrido de escalera por planta, $ell$ (m), del perfil efectivo.
     pub fn stair_length_per_floor(&self) -> f64 {
-        if self.floors > 1 {
-            self.height / (self.floors - 1) as f64
-        } else {
-            0.0
-        }
+        self.params.escalera.length_per_floor()
     }
 
     /// Conexiones que tocan cada nodo, en orden de declaración.
@@ -652,11 +783,25 @@ pub fn validate_params(p: &Parameters) -> Result<(), String> {
         ("ancho_principal", p.ancho_principal),
         ("ancho_emergencia", p.ancho_emergencia),
         ("ancho_resto", p.ancho_resto),
+        ("altura_planta", p.escalera.altura_planta),
+        ("contrahuella", p.escalera.contrahuella),
+        ("huella", p.escalera.huella),
+        ("ancho", p.escalera.ancho),
     ];
     for (name, value) in positive {
         if !(value > 0.0 && value.is_finite()) {
             return Err(format!("El parámetro {name} debe ser positivo"));
         }
+    }
+    if let Some(crossing) = p.tiempo_cruce
+        && !(crossing > 0.0 && crossing.is_finite())
+    {
+        return Err("El parámetro tiempo_cruce debe ser positivo".into());
+    }
+    if let Some(probability) = p.probabilidad_principal
+        && !(0.0..=1.0).contains(&probability)
+    {
+        return Err("probabilidad_principal debe estar entre 0 y 1".into());
     }
     if p.escalera_max.is_nan() || p.escalera_max <= p.escalera_min {
         return Err("escalera_max debe ser mayor que escalera_min".into());
@@ -674,7 +819,7 @@ pub fn validate_params(p: &Parameters) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    const HEADER: &str = "[edificio]\nplantas = 2\npersonas_por_planta = 4\naltura = 3.0\n";
+    const HEADER: &str = "[edificio]\nplantas = 2\npersonas_por_planta = 4\nreplicas = 1\n";
 
     /// Sala de 2 x 2 m con esquina en (x, y).
     fn room_at(name: &str, kind: &str, x: f64, y: f64) -> String {
@@ -718,7 +863,9 @@ mod tests {
         assert_eq!(plan.emergency_stair, None);
         assert_eq!(plan.connections[0].length, 0.0);
         assert_eq!(plan.connections[0].width, Some(0.8));
-        assert_eq!(plan.stair_length_per_floor(), 3.0);
+        assert!((plan.stair_length_per_floor() - 9.75).abs() < 0.01);
+        assert_eq!(plan.params.escalera, Pais::Espana.standard());
+        assert_eq!(plan.people_per_floor, vec![4, 4]);
         assert_eq!(plan.replicas, 1);
         assert_eq!(plan.params.retardo_media, 101.0);
     }
@@ -866,6 +1013,106 @@ mod tests {
         assert_eq!(
             plan.with_params(wrong).unwrap_err(),
             "escalera_max debe ser mayor que escalera_min"
+        );
+    }
+
+    fn base(header: &str) -> Result<FloorPlan, String> {
+        let rooms = [
+            room("Sala", "habitacion", 0.0),
+            room("Escalera", "escalera_principal", 2.0),
+            link("Sala", "Escalera", "puerta", ""),
+        ]
+        .concat();
+        FloorPlan::from_toml(&format!("{header}{rooms}"))
+    }
+
+    #[test]
+    fn spain_profile_gives_9_75_m_and_overrides_change_it() {
+        let plan = base("[edificio]\nplantas = 2\npersonas_por_planta = 4\n").unwrap();
+        let profile = plan.params.escalera;
+        assert_eq!(
+            (profile.pais, profile.contrahuella, profile.huella, profile.ancho, profile.altura_planta),
+            (Pais::Espana, 0.175, 0.28, 1.0, 3.5)
+        );
+        assert_eq!(profile.steps(), 20);
+        assert!((plan.stair_length_per_floor() - 9.75).abs() < 0.01);
+
+        let header = "[edificio]\nplantas = 2\npersonas_por_planta = 4\n\
+                      [escalera]\npais = \"España\"\naltura_planta = 3.73\nancho = 1.2\n";
+        let plan = base(header).unwrap();
+        // n = ceil(3,73 / 0,175) = 22.
+        assert_eq!(plan.params.escalera.steps(), 22);
+        let expected = 22.0 * (3.73f64 / 22.0).hypot(0.28) + PI * 1.2;
+        assert!((plan.stair_length_per_floor() - expected).abs() < 1e-12);
+        assert!(plan.stair_length_per_floor() > 9.8);
+    }
+
+    #[test]
+    fn invalid_stair_profile_values_are_rejected() {
+        for (key, name) in [
+            ("altura_planta", "altura_planta"),
+            ("contrahuella", "contrahuella"),
+            ("huella", "huella"),
+            ("ancho", "ancho"),
+        ] {
+            for bad in ["0.0", "-1.0"] {
+                let header = format!(
+                    "[edificio]\nplantas = 2\npersonas_por_planta = 4\n[escalera]\n{key} = {bad}\n"
+                );
+                assert_eq!(
+                    base(&header).unwrap_err(),
+                    format!("El parámetro {name} debe ser positivo"),
+                    "{key} = {bad}"
+                );
+            }
+        }
+        let unknown = base("[edificio]\nplantas = 2\npersonas_por_planta = 4\n[escalera]\npais = \"Francia\"\n");
+        assert!(unknown.unwrap_err().starts_with("edificio.toml no es válido"));
+    }
+
+    #[test]
+    fn replicas_default_to_40_when_omitted() {
+        let plan = base("[edificio]\nplantas = 1\npersonas_por_planta = 4\n").unwrap();
+        assert_eq!(plan.replicas, 40);
+        let plan = base("[edificio]\nplantas = 1\npersonas_por_planta = 4\nreplicas = 3\n").unwrap();
+        assert_eq!(plan.replicas, 3);
+    }
+
+    #[test]
+    fn population_is_an_integer_or_one_value_per_floor() {
+        let plan = base("[edificio]\nplantas = 4\npersonas_por_planta = [78, 151, 87, 13]\n").unwrap();
+        assert_eq!(plan.people_per_floor, vec![78, 151, 87, 13]);
+        assert_eq!(plan.population(), 329);
+        let plan = base("[edificio]\nplantas = 3\npersonas_por_planta = 5\n").unwrap();
+        assert_eq!((plan.people_per_floor.clone(), plan.population()), (vec![5, 5, 5], 15));
+        // Una planta vacía vale (y también un edificio vacío, como antes).
+        let plan = base("[edificio]\nplantas = 2\npersonas_por_planta = [0, 3]\n").unwrap();
+        assert_eq!(plan.population(), 3);
+
+        let wrong = base("[edificio]\nplantas = 3\npersonas_por_planta = [1, 2]\n");
+        assert_eq!(
+            wrong.unwrap_err(),
+            "personas_por_planta tiene 2 valores pero el edificio tiene 3 plantas"
+        );
+        let empty = base("[edificio]\nplantas = 2\npersonas_por_planta = [0, 0]\n").unwrap();
+        assert_eq!(empty.population(), 0);
+    }
+
+    #[test]
+    fn optional_probability_and_crossing_time_are_validated() {
+        let header = |extra: &str| format!("[edificio]\nplantas = 1\npersonas_por_planta = 4\n[parametros]\n{extra}\n");
+        let plan = base(&header("probabilidad_principal = 1.0\ntiempo_cruce = 0.93")).unwrap();
+        assert_eq!(plan.params.probabilidad_principal, Some(1.0));
+        assert_eq!(plan.params.tiempo_cruce, Some(0.93));
+        let plan = base(&header("")).unwrap();
+        assert_eq!((plan.params.probabilidad_principal, plan.params.tiempo_cruce), (None, None));
+        assert_eq!(
+            base(&header("probabilidad_principal = 1.5")).unwrap_err(),
+            "probabilidad_principal debe estar entre 0 y 1"
+        );
+        assert_eq!(
+            base(&header("tiempo_cruce = 0.0")).unwrap_err(),
+            "El parámetro tiempo_cruce debe ser positivo"
         );
     }
 

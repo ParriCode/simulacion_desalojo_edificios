@@ -26,7 +26,7 @@
 
 use super::building3d::stair_height;
 use super::{ACCENT, MUTED, OUTLINE, Scene};
-use crate::model::config::{ConnectionKind, FloorPlan, Leg, Parameters};
+use crate::model::config::{ConnectionKind, FloorPlan, Leg, Parameters, StairProfile};
 use crate::model::entitys::{ExitKind, Location, Person};
 use crate::model::resources::{DoorKind, StairStats};
 use crate::model::system::Building;
@@ -145,6 +145,14 @@ pub fn service_help(flow: f64, width: f64, service: f64) -> String {
     format!("s = 1/(flujo*W) = 1/({}*{}) = {} s", num(flow, 2), num(width, 2), num(service, 2))
 }
 
+/// Cálculo del tiempo de cruce de una puerta: el fijo (`tiempo_cruce`) o $s$.
+pub fn crossing_help(params: &Parameters, width: f64, service: f64) -> String {
+    match params.tiempo_cruce {
+        Some(fixed) => format!("s = tiempo_cruce = {} s", num(fixed, 2)),
+        None => service_help(params.flujo_puerta, width, service),
+    }
+}
+
 /// Cálculo del servicio de la puerta a la calle: no se anda (d = 0).
 pub fn street_service_help(flow: f64, width: f64, total: f64) -> String {
     format!(
@@ -181,10 +189,26 @@ pub fn reaction_help(params: &Parameters, value: f64) -> String {
     )
 }
 
-/// Cálculo del tiempo de escalera $t_"esc" = f dot ell / v$.
-pub fn stair_help(floor: usize, length: f64, speed: f64, time: f64) -> String {
+/// Número con coma decimal sin ceros sobrantes (hasta 3 decimales).
+fn short3(value: f64) -> String {
+    let text = format!("{value:.3}");
+    text.trim_end_matches('0').trim_end_matches('.').replace('.', ",")
+}
+
+/// Cálculo del tiempo de escalera $t_"esc" = f dot ell / v$, con
+/// $ell = n sqrt((h_p / n)^2 + H^2) + pi w$ y $n = ceil(h_p / c)$.
+pub fn stair_help(floor: usize, profile: &StairProfile, speed: f64, time: f64) -> String {
+    let n = profile.steps();
+    let length = profile.length_per_floor();
     let base = format!(
-        "t_esc = f*l/v = {floor}*{}/{} = {} s",
+        "l = n*sqrt((h_p/n)^2+H^2)+pi*w = {n}*sqrt(({}/{n})^2+{}^2)+pi*{} = {} m, \
+         n = ceil(h_p/c) = ceil({}/{}); t_esc = f*l/v = {floor}*{}/{} = {} s",
+        short3(profile.altura_planta),
+        short3(profile.huella),
+        short3(profile.ancho),
+        num(length, 2),
+        short3(profile.altura_planta),
+        short3(profile.contrahuella),
         num(length, 2),
         num(speed, 2),
         num(time, 2)
@@ -194,6 +218,9 @@ pub fn stair_help(floor: usize, length: f64, speed: f64, time: f64) -> String {
 
 /// Cálculo de $p_"princ"$ con sus casos límite.
 pub fn p_main_help(params: &Parameters, d_main: Option<f64>, d_emergency: Option<f64>, p: f64) -> String {
+    if let Some(fixed) = params.probabilidad_principal {
+        return format!("p_princ fijo = {} (probabilidad_principal)", short(fixed));
+    }
     let formula = format!(
         "p_princ = 1/(1+e^-({}+{}*ln R))",
         short(params.logistica_a),
@@ -401,7 +428,8 @@ pub fn person_card(scene: &Scene, id: u32) -> Option<Card> {
         let width = building.doors()[door].width;
         // Andar hasta la puerta es un tramo aparte: el servicio es solo el cruce.
         let help = match node {
-            Some(_) => service_help(params.flujo_puerta, width, end - start),
+            Some(_) => crossing_help(params, width, end - start),
+            None if params.tiempo_cruce.is_some() => crossing_help(params, width, end - start),
             None => street_service_help(params.flujo_puerta, width, end - start),
         };
         lines.push(Line::timed(
@@ -425,7 +453,7 @@ pub fn person_card(scene: &Scene, id: u32) -> Option<Card> {
                 num(person.stair_time, 2),
                 num(person.stair_speed, 2)
             ),
-            stair_help(person.floor, plan.stair_length_per_floor(), person.stair_speed, person.stair_time),
+            stair_help(person.floor, &params.escalera, person.stair_speed, person.stair_time),
         ),
     ]);
     if let Some(exit_time) = person.evacuated_at.filter(|&t| t <= time) {
@@ -452,10 +480,10 @@ pub fn person_card(scene: &Scene, id: u32) -> Option<Card> {
 }
 
 /// Línea de una puerta: ancho y tiempo de salida con su cálculo.
-fn service_line(prefix: &str, width: f64, service: f64, flow: f64) -> Line {
+fn service_line(prefix: &str, width: f64, service: f64, params: &Parameters) -> Line {
     Line::timed(
         format!("{prefix}W = {} m · s = {} s", num(width, 2), num(service, 2)),
-        service_help(flow, width, service),
+        crossing_help(params, width, service),
     )
 }
 
@@ -467,7 +495,7 @@ pub fn room_card(scene: &Scene, node: usize) -> Option<Card> {
     let (n, m) = (plan.nodes.len(), plan.connections.len());
     let (floor, local) = (node / n, node % n);
     let template = plan.nodes.get(local)?;
-    let flow = plan.params.flujo_puerta;
+    let params = &plan.params;
     let doors: Vec<Line> = plan
         .connections
         .iter()
@@ -476,7 +504,7 @@ pub fn room_card(scene: &Scene, node: usize) -> Option<Card> {
         .filter_map(|(id, link)| {
             let door = &building.doors()[*scene.interior_doors.get(&(floor * m + id))?];
             let other = &plan.nodes[link.other(local)].name;
-            Some(service_line(&format!("Puerta a «{other}»: "), door.width, door.service, flow))
+            Some(service_line(&format!("Puerta a «{other}»: "), door.width, door.service, params))
         })
         .collect();
     let mut lines = vec![Line::plain(format!(
@@ -506,12 +534,12 @@ pub fn room_card(scene: &Scene, node: usize) -> Option<Card> {
 pub fn door_card(scene: &Scene, door: usize) -> Option<Card> {
     let building = scene.building;
     let data = building.doors().get(door)?;
-    let flow = building.plan().params.flujo_puerta;
+    let params = &building.plan().params;
     let lines = vec![
         Line::plain(format!("Ancho W = {} m", num(data.width, 2))),
         Line::timed(
             format!("Tiempo de salida s = {} s", num(data.service, 2)),
-            service_help(flow, data.width, data.service),
+            crossing_help(params, data.width, data.service),
         ),
     ];
     let (title, table) = match data.kind {
@@ -700,8 +728,17 @@ mod tests {
             reaction_help(&p, 87.321),
             "R ~ Gamma(k = 2,3; theta = media/k = 101/2,3 = 43,9 s) -> R_i = 87,32 s"
         );
-        assert_eq!(stair_help(4, 3.5, 0.44, 4.0 * 3.5 / 0.44), "t_esc = f*l/v = 4*3,50/0,44 = 31,82 s");
-        assert_eq!(stair_help(0, 3.5, 0.5, 0.0), "t_esc = f*l/v = 0*3,50/0,50 = 0,00 s (planta baja: no baja)");
+        let profile = StairProfile::default();
+        let length = profile.length_per_floor();
+        assert_eq!(
+            stair_help(4, &profile, 0.44, 4.0 * length / 0.44),
+            "l = n*sqrt((h_p/n)^2+H^2)+pi*w = 20*sqrt((3,5/20)^2+0,28^2)+pi*1 = 9,75 m, \
+             n = ceil(h_p/c) = ceil(3,5/0,175); t_esc = f*l/v = 4*9,75/0,44 = 88,59 s"
+        );
+        assert!(stair_help(0, &profile, 0.5, 0.0).ends_with("= 0*9,75/0,50 = 0,00 s (planta baja: no baja)"));
+        let fixed = Parameters { probabilidad_principal: Some(1.0), tiempo_cruce: Some(0.93), ..Parameters::default() };
+        assert_eq!(p_main_help(&fixed, Some(12.0), Some(24.0), 1.0), "p_princ fijo = 1 (probabilidad_principal)");
+        assert_eq!(crossing_help(&fixed, 0.8, 0.93), "s = tiempo_cruce = 0,93 s");
         assert_eq!(
             p_main_help(&p, Some(12.0), Some(24.0), 0.95),
             "p_princ = 1/(1+e^-(1,18+2,45*ln R)) con R = d_E/d_P = 24,00/12,00 = 2,00 -> 0,95"

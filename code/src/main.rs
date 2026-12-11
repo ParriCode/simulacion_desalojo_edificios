@@ -108,8 +108,11 @@ fn main() {
     };
     let base_seed = plan.seed.unwrap_or_else(rand::random);
     println!(
-        "Edificio: {} plantas x {} personas, {} réplicas, semilla base {base_seed}",
-        plan.floors, plan.people_per_floor, plan.replicas
+        "Edificio: {} plantas, {} personas ({:?} por planta), {} réplicas, semilla base {base_seed}",
+        plan.floors,
+        plan.population(),
+        plan.people_per_floor,
+        plan.replicas
     );
 
     let mut first = None;
@@ -156,7 +159,7 @@ mod tests {
     #[test]
     fn example_loads_and_same_seed_gives_identical_replica() {
         let plan = FloorPlan::from_toml(EXAMPLE).unwrap();
-        assert_eq!((plan.floors, plan.people_per_floor), (5, 30));
+        assert_eq!((plan.floors, plan.population()), (5, 30 * 5));
         assert_eq!(plan.seed, Some(2026));
         let run = |seed| {
             let building = run_headless(Building::new(plan.clone(), seed));

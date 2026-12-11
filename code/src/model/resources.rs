@@ -10,9 +10,9 @@
 //! la cola cuya puerta de ruta esté libre; quien tiene su puerta ocupada no
 //! pierde su puesto.
 //!
-//! El servicio ocupa el canal mientras la persona recorre la sala hasta la
-//! puerta y la cruza: $t = d / v(D) + 1 / ("flujo" dot W)$, con $d$ la recta
-//! desde su posición hasta el punto de la puerta. Una puerta une dos salas y es
+//! El servicio es solo cruzar la puerta: $s = 1 / ("flujo" dot W)$, o el
+//! `tiempo_cruce` fijo si se da. Hasta la puerta se anda antes, sin ocupar
+//! canal (la persona entra en la cola al llegar a ella). Una puerta une dos salas y es
 //! canal de la que se deja, sea cual sea el sentido, con un solo indicador de
 //! ocupación (`Door::busy`). Hay una `Door` por cada conexión de tipo puerta de
 //! cada planta (`DoorKind::Interior`) y una por cada puerta a la calle
@@ -86,11 +86,12 @@ pub struct Door {
 }
 
 impl Door {
-    pub fn new(kind: DoorKind, width: f64, door_flow: f64) -> Self {
+    /// `crossing` fija el tiempo de cruce (s); si es `None`, $1 / (flujo dot W)$.
+    pub fn new(kind: DoorKind, width: f64, door_flow: f64, crossing: Option<f64>) -> Self {
         Self {
             kind,
             width,
-            service: service_time(door_flow, width),
+            service: crossing.unwrap_or_else(|| service_time(door_flow, width)),
             busy: None,
             stats: DoorStats::default(),
         }
