@@ -397,94 +397,94 @@ En esta parte se justifica *por qué* el modelo es como es. Cada decisión tiene
 ) <tab-tipos>
 
 == Registro de decisiones <sec-decisiones>
+Los valores y fórmulas de cada decisión están en @tab-dist y @tab-funciones; aquí solo se dice de dónde salen y por qué. Las decisiones de tipo E se cuentan con detalle en la Parte III, y los límites de todas se resumen en @sec-limitaciones.
+
 #[
   #show figure: set block(breakable: true)
   #figure(
     text(size: 9pt, table(
-      columns: (auto, 3fr, auto, 1.5fr, 3fr),
+      columns: (auto, 2.4fr, auto, 1.5fr, 3fr),
       inset: 4pt,
       align: left + top,
-      table.header([*ID*], [*Decisión y valor*], [*Tipo*], [*Fuente*], [*Por qué y límites*]),
+      table.header([*ID*], [*Decisión*], [*Tipo*], [*Fuente*], [*Por qué*]),
 
       table.cell(colspan: 5, fill: luma(235))[*Edificio y estructura*],
-      [#dec(1)], [*Datos del edificio.* Entrada: $N_f$ plantas con $N_p$ personas cada una (como en una oficina), ancho de puerta $W$ ("0,8" m por defecto) y escalera: altura entre plantas $h_p$ y, si se conocen, contrahuella máxima $c$, huella $H$ y ancho $w$. Lo que no se da toma el perfil por defecto del país; por ahora solo está definido el de España: $c = "17,5"$ cm, $H = 28$ cm, $w = "1,0"$ m y $h_p = "3,5"$ m. La longitud recorrida por planta es
-        $ ell = n sqrt((h_p / n)^2 + H^2) + pi w, quad n = ceil(h_p / c) $
-        con $n$ los peldaños por planta, todos de contrahuella $h_p / n$, y dos rellanos por planta de $pi w / 2$ cada uno. Con el perfil español sale $n = 20$ y $ell approx "9,75"$ m.],
-      [T / H], [VTT#vtt[sec. 4.5, p. 25]; NIST#nist[sec. 3.3, ec. 4, p. 45]; CTE DB-SUA (SUA 1, ap. 4.2.1); RD 486/1997],
-      [$W = "0,8"$ m está dentro de lo medido: las puertas de 0,7 a 2,0 m dieron flujos parecidos (H). La velocidad en escalera del NIST se mide sobre la distancia recorrida (los peldaños en diagonal y un arco en cada rellano), no sobre la altura, así que $ell$ se calcula con su mismo método (T); con él, el NIST obtiene entre 9 y 10,5 m para una planta media, y el perfil español da 9,75 m. Los valores por defecto son los límites de la norma española: huella mínima de 28 cm y contrahuella máxima de 17,5 cm en zonas de uso público o sin ascensor como alternativa (CTE DB-SUA), y ancho mínimo de 1 m para escaleras de lugares de trabajo (RD 486/1997). Que los peldaños estén en el límite de la norma, que haya dos tramos por planta y la altura de 3,5 m son hipótesis nuestras (H). Límites: dentro de la norma, el perfil mueve $ell$ un ±5 %; lo que más influye es $h_p$. Las velocidades del NIST se midieron en escaleras de 15 a 20 cm de contrahuella#nist[tabla 4, pp. 47-48]: fuera de ese rango son extrapolación.],
+      [#dec(1)], [*Datos del edificio.* $N_f$ plantas iguales con $N_p$ personas, puertas de 0,8 m por defecto y escalera dada por el usuario o, si falta, con el perfil español.],
+      [T / H], [VTT#vtt[sec. 4.5, p. 25]; NIST#nist[sec. 3.3, ec. 4, p. 45]; CTE DB-SUA; RD 486/1997],
+      [0,8 m está dentro de lo medido (0,7 a 2,0 m). $ell$ se calcula como el NIST mide sus velocidades: peldaños en diagonal más un arco en cada rellano (9 a 10,5 m por planta). El perfil por defecto toma los límites de la norma (huella mínima, contrahuella máxima y ancho mínimo); la altura de 3,5 m y los dos tramos por planta son nuestros.],
 
-      [#dec(2)], [*Estructura de la planta.* Cada planta es un grafo. Nodo: habitación o pasillo, un rectángulo con área $A$ y centro. Conexión: puerta, con ancho $W$, o paso, con un largo extra opcional (0 m por defecto), entre dos salas con pared común; está en el centro del tramo de pared que comparten. Dentro de un nodo se anda en línea recta entre su centro y los puntos de conexión. Cada sala es un servidor con una cola común y un canal por puerta (#dd(12)).],
-      [H], [Apoyo: NIST#nist[p. 118, figura 31]],
-      [Hipótesis de diseño: no hay planos públicos con resultados de evacuación, y el propio NIST valida su simulación sin geometría interior. El grafo es lo mínimo que permite calcular caminos y densidad por zona. La recta dentro de cada sala ignora muebles y obstáculos, y la puerta se coloca siempre en el centro de la pared común. Cambió respecto a una versión anterior: Parte III.],
+      [#dec(2)], [*Planta como grafo.* Salas rectangulares unidas por puertas o pasos en el centro de la pared común; dentro de cada sala se anda en línea recta.],
+      [H], [NIST#nist[p. 118, figura 31]],
+      [No hay planos públicos con resultados de evacuación y el propio NIST valida sin geometría interior. Es lo mínimo que permite calcular caminos y densidad por zona.],
 
-      [#dec(3)], [*Reparto inicial.* Las personas aparecen solo en habitaciones, con $P = 1 / N_h$ en cada una ($N_h$ = habitaciones de la planta).],
-      [H], [Tema 3, diap. 20 (uniforme discreta)],
-      [El NIST reparte a los agentes aleatoriamente por plantas, pero no dentro de ellas: el reparto por habitaciones es elección nuestra.],
+      [#dec(3)], [*Reparto inicial.* Uniforme entre las habitaciones de la planta.],
+      [H], [Tema 3, diap. 20],
+      [El NIST reparte por plantas, no dentro de ellas.],
 
       table.cell(colspan: 5, fill: luma(235))[*Persona antes de moverse*],
-      [#dec(4)], [*Acciones previas.* No se modelan por separado (coger sus cosas, llamar por teléfono, apagar el ordenador, hablar con otros, ayudar a otros, buscar a alguien). Su efecto ya está dentro del retardo de #dd(5).],
+      [#dec(4)], [*Acciones previas.* No se modelan aparte: van dentro del retardo.],
       [E], [Averill#averill[diap. 25]; NIST#nist[sec. 2.1 y tabla 1, pp. 10-12]],
-      [Se habían modelado como seis Bernoulli independientes con los porcentajes del 11-S de Averill (46, 16, 6, 70, 30 y 23 %), sumando un coste por acción al retardo. Pero los retardos medidos en simulacros con alarma ya incluyen esas acciones: en el de Purser y Raggio la gente recogió sus cosas y la media fue de 46 s, y en el de Proulx y Bénichou se vistieron, cogieron objetos de valor y guardaron archivos. Sumarlas aparte las contaría dos veces. Qué cambió y por qué: Parte III.],
+      [Los retardos medidos en simulacros con alarma ya las incluyen (en Purser y Raggio la gente recogió sus cosas y la media fue de 46 s); sumarlas las contaría dos veces.],
 
-      [#dec(5)], [*Retardo de reacción.* $R tilde "Gamma"(k, theta)$ con $k = "2,3"$ y media $101$ s. Desviación = media / $sqrt(k)$ ($approx 67$ s).],
-      [T], [Gwynne (2007), recogido por el NIST (media)#nist[sec. 2.1 y tabla 1, pp. 10-12]; NIST ($k$)#nist[tabla 18, p. 114; tabla 12, p. 89]],
-      [La media es la de Gwynne (2007) en una oficina de 4 plantas con alarma de tono y luz (348 personas, de 19 a 269 s), la más parecida a un edificio de oficinas genérico. Se descartó el valor de Galea (1,8 min sin tareas y ≈ 58 s por acción): sale del 11-S, se mide desde el impacto y no desde una alarma, toma el extremo superior de cada intervalo de tiempo y parte de muestras de 11, 6 y 2 personas#galea[tabla V y sec. «Response times», pp. 512-513]. Con él y las acciones la media quedaba entre 147 y 218 s, por encima de los simulacros en oficinas y tiendas de la tabla 1 del NIST (25 a 141 s; la excepción es Proulx y Bénichou, con 329 s). Un valor fijo ignora la variabilidad: el NIST mide unos 116 s de desviación sobre unos 177 s de media. $k = "2,31"$ sale de ajustar por momentos los Weibull de las escaleras del NIST (edificios 4 a 8); solo tomamos $k$. Límites: ese tiempo incluye la caminata y viene de simulacros, así que la dispersión es una cota alta (con $k = "2,3"$ y media 101 s, los extremos esperables en 348 personas serían de unos 5 a 380 s, más anchos que los 19 a 269 s observados); sin datos individuales no hay contraste de bondad; la media sale de un único edificio, y como sensibilidad se probará 141 s, la de la oficina de 11 plantas del mismo estudio.],
+      [#dec(5)], [*Retardo de reacción.* Gamma de media 101 s y $k = "2,3"$.],
+      [T], [Gwynne (2007) vía NIST#nist[sec. 2.1 y tabla 1, pp. 10-12]; NIST#nist[tabla 18, p. 114]],
+      [La media es la de una oficina de 4 plantas con alarma (348 personas), la más parecida a un edificio de oficinas genérico. $k$ sale de ajustar por momentos los Weibull de las escaleras del NIST (edificios 4 a 8). Un valor fijo ignoraría la variabilidad.],
 
-      [#dec(6)], [*Coste por acción previa.* Descartado: ≈ 58 s por cada acción, igual para las seis.],
+      [#dec(6)], [*Coste por acción previa.* Descartado.],
       [E], [Galea#galea[tabla V, p. 513]],
-      [Salía de Galea (0,97 min por tarea de acción, y 1,56 min por tarea de información, que no separábamos), con muestras de 11, 6 y 2 personas y tiempos que no crecen linealmente con el número de acciones (1,8; 2,9; 4,0; 4,0 min). Además, el retardo de #dd(5) ya incluye las acciones.],
+      [Sale del 11-S, medido desde el impacto, con muestras de 11, 6 y 2 personas, y el retardo de #D(5) ya incluye las acciones.],
 
       table.cell(colspan: 5, fill: luma(235))[*Movimiento*],
-      [#dec(7)], [*Camino por la planta.* El más corto (Dijkstra sobre los puntos de conexión) desde el centro de la habitación hasta el centro del rellano de la salida elegida; su longitud es la suma de los tramos rectos dentro de cada nodo (centro $->$ puerta, puerta $->$ puerta, puerta $->$ centro del rellano) más el largo de los pasos.],
+      [#dec(7)], [*Camino por la planta.* El más corto hasta el centro del rellano de la salida elegida.],
       [H], [Sagun#sagun[sec. 4.2, pp. 454-455]],
-      [Es la opción más simple y la de por defecto: se probarán otras. Nos apoyamos en que la multitud, las señales y los obstáculos no resultaron significativos. Límite: oficinas de una o dos plantas con ocupantes que conocían el edificio.],
+      [Es la opción más simple; en Sagun la multitud, las señales y los obstáculos no resultaron significativos.],
 
-      [#dec(8)], [*Velocidad por planta.* Determinista según la densidad $D$ del nodo (personas en el nodo / área): $v = "1,2"$ m/s si $D <= "0,54"$ pers/m², y $v = "1,4" (1 - "0,266" D)$ si $D > "0,54"$, con un mínimo de 0,1 m/s.],
-      [T], [NIST#nist[ec. 1, p. 34 y ec. 25, p. 111] (SFPE Handbook)],
-      [Con 1,4 la curva es continua en $D = "0,54"$. El mínimo de 0,1 m/s es hipótesis nuestra: la recta llega a 0 con $D approx "3,76"$ pers/m² y la persona no se movería nunca. El 1,4 m/s es la constante $k_t = 84$ m/min que da el SFPE Handbook para pasillos y puertas#nist[p. 111].],
+      [#dec(8)], [*Velocidad en planta.* Según la densidad del nodo, con un mínimo de 0,1 m/s.],
+      [T], [NIST#nist[ec. 1, p. 34 y ec. 25, p. 111] (SFPE)],
+      [Es la relación del SFPE para pasillos y puertas ($k_t = 84$ m/min = 1,4 m/s), continua en 0,54 pers/m². El mínimo es nuestro: sin él la persona se pararía a partir de 3,76 pers/m².],
 
-      [#dec(9)], [*Escalera.* Sin cola propia. $v tilde$ Normal($mu = "0,51"$; $sigma = "0,18"$) truncada en $["0,07"; "1,7"]$ m/s. Tiempo $= (f dot ell) / v$.],
+      [#dec(9)], [*Escalera.* Sin cola; velocidad Normal truncada ajustada a la media armónica del NIST.],
       [T / H], [NIST#nist[tabla 5, p. 63; sec. 4.1.4 y apéndice B]],
-      [El NIST da $"0,44" plus.minus "0,19"$ m/s, pero su media es armónica (la velocidad que da el tiempo medio) y la desviación se mide respecto a ella. Como en el modelo el tiempo es $f ell / v$, lo que debe coincidir es la media de $1 / v$: con $mu = "0,44"$ la media armónica de lo sorteado sería $"0,36"$ m/s y la escalera saldría un 21 % más lenta. $mu$ y $sigma$ se ajustan por momentos para que lo sorteado tenga media armónica 0,44 y desviación 0,19 respecto a ella (el dato es T; el ajuste, H). La velocidad medida ya incluye el atasco medio dentro de la escalera; añadir una cola la penalizaría dos veces. Se trunca en el rango observado.],
+      [La velocidad medida ya incluye el atasco medio en la escalera. El NIST da 0,44 ± 0,19 m/s como media armónica; como el tiempo es $f ell / v$, se ajustan $mu$ y $sigma$ por momentos para reproducir esa media y esa desviación.],
 
       table.cell(colspan: 5, fill: luma(235))[*Elección de salida*],
-      [#dec(10)], [*Elección de salida.* Bernoulli con $p_"princ" = 1 / (1 + e^(-("1,18" + "2,45" ln rho)))$ y $rho = d_E / d_P$ (distancia a la emergencia entre distancia a la principal).],
-      [H], [Sagun, tabla 1#sagun[tabla 1, p. 455]],
-      [La preferencia depende de la distancia relativa. Ajuste a los tres puntos de Sagun (39, 74 y 95 % para $rho = 1/2$, $1$ y $2$). *La deducción la ha generado una IA* (ver @sec-logistica). Límites: oficinas de una o dos plantas; fuera de $rho in [1/2, 2]$ es extrapolación.],
+      [#dec(10)], [*Elección de salida.* Bernoulli con una logística en $rho = d_E / d_P$.],
+      [H], [Sagun#sagun[tabla 1, p. 455]],
+      [La preferencia depende de la distancia relativa. Ajuste a los tres puntos de Sagun (39, 74 y 95 % para $rho = 1/2$, 1 y 2); *la deducción la generó una IA* (@sec-logistica).],
 
       [#dec(11)], [*Sin penalización del 20 % en la principal.*],
       [E], [Sagun#sagun[sec. 4.3 y tabla 4]],
-      [Con todos por la principal el tiempo sube un 20-21 %, pero es un efecto del reparto desequilibrado, no un retardo de la puerta. Esperamos que salga de la distancia recorrida y de las colas de las salas y de la puerta.],
+      [El +20 % sale de un reparto desequilibrado, no de un retardo de la puerta; debería salir solo de la distancia y las colas (se comprueba en E3).],
 
       table.cell(colspan: 5, fill: luma(235))[*Puertas*],
-      [#dec(12)], [*Sala como servidor; puertas como canales.* Cada sala es un servidor con una cola común FIFO (por el instante en que cada persona llega a la puerta por la que sale) y $c$ canales en paralelo, sus puertas, de capacidad 1. Antes de entrar en la cola, la persona anda sin canal hasta su puerta en $d / v(D)$, con $d$ la recta del centro de la habitación inicial o del punto de entrada hasta la puerta y $v(D)$ la de la sala al empezar el tramo. Se atiende al primero de la cola cuya puerta de ruta esté libre; si la suya está ocupada, conserva su puesto. Servicio: cruzar la puerta, $s = 1 / ("1,03" dot W)$ ($s approx "1,21"$ s con $W = "0,8"$ m); el canal solo queda ocupado ese tiempo. Una puerta es canal de la sala que se deja en los dos sentidos, con un solo estado libre/ocupado. Un paso no es canal: sin cola, solo cuesta su recorrido a $v(D)$. Cada puerta a la calle es un servidor de 1 canal con el mismo $s$.],
+      [#dec(12)], [*Sala como servidor; puertas como canales.* Cola común por sala; el servicio es cruzar la puerta, $s = 1 / ("1,03" W)$; el recorrido hasta ella no ocupa canal.],
       [T / H], [VTT#vtt[sec. 4.5, p. 28]],
-      [1,03 personas/s por metro es la mediana medida (T). Un ajuste lineal alternativo (flujo $= "0,59" W + "0,60"$) daría $"0,93"$ s#vtt[figura 11, p. 26]. Que la sala sea el servicio y la cola sea común es hipótesis nuestra (H). Como la ruta de cada persona está fijada, cada puerta atiende en el mismo orden que si tuviera su propia cola FIFO; lo que cambia es que las esperas y las colas se recogen por sala. En las fuentes no hay medidas de colas ante puertas interiores: Sagun solo recoge atascos en la escalera que lleva a la salida principal (los señaló el 32 % y el 23 % de los encuestados en dos de las oficinas)#sagun[sec. 4.1.7, p. 453], y el NIST no observó colas en las puertas de salida de las escaleras#nist[p. 125]. Cambió respecto a una versión anterior: Parte III.],
+      [1,03 personas/s por metro es la mediana medida (alternativa lineal: 0,93 s#vtt[figura 11, p. 26]). La cola común es nuestra: con rutas fijas atiende en el mismo orden que una cola por puerta, pero mide las esperas por sala. No hay medidas de colas en puertas interiores: Sagun solo recoge atascos en la escalera de la principal#sagun[sec. 4.1.7, p. 453] y el NIST no vio colas en las puertas de salida#nist[p. 125].],
 
       table.cell(colspan: 5, fill: luma(235))[*Observado en los estudios y no modelado, o sustituido*],
-      [#dec(13)], [*Comportamiento en grupo.* No se modela: ni el agrupamiento en la escalera ni hablar, ayudar o buscar a alguien durante el movimiento. Solo se recoge su efecto en el retardo previo (#dd(5)).],
+      [#dec(13)], [*Comportamiento en grupo.* No se modela; solo su efecto en el retardo.],
       [O], [NIST#nist[sec. 5.4.2]; Averill#averill[diap. 25]],
-      [Los estudios lo observan (por ejemplo, seguir a un líder acelera la salida), pero no hay datos para hacerlo a nivel de individuo.],
+      [Se observa, pero no hay datos para modelarlo persona a persona.],
 
       [#dec(14)], [*Choques y adelantamientos.* No se modelan.],
       [O], [NIST#nist[sec. 2.2.5 y 6.5]],
-      [El estudio midió el agrupamiento pero no tuvo en cuenta choques ni adelantamientos, y nosotros tampoco.],
+      [El NIST tampoco los tuvo en cuenta.],
 
-      [#dec(15)], [*Individualidad.* Edad, peso, cansancio, personalidad y efectos personales no se modelan.],
+      [#dec(15)], [*Individualidad* (edad, peso, cansancio…). No se modela.],
       [O], [NIST#nist[Resumen ejecutivo]],
-      [No son imprescindibles para el tiempo final.],
+      [No es imprescindible para el tiempo final.],
 
-      [#dec(16)], [*Forma de la escalera.* Solo interviene para calcular la distancia recorrida $ell$ (#dd(1)); no cambia la velocidad individual.],
+      [#dec(16)], [*Forma de la escalera.* Solo sirve para calcular $ell$ (#D(1)).],
       [O], [NIST#nist[Resumen ejecutivo y sec. 6.4]],
-      [El NIST no observó un efecto significativo del ancho ni de la altura del escalón sobre la velocidad.],
+      [El NIST no vio efecto significativo del ancho ni del escalón sobre la velocidad.],
 
-      [#dec(17)], [*Rachas de salida por la puerta (proceso de Hawkes).* Fuera del modelo base; sustituidas por #dd(12).],
-      [E], [NIST#nist[sec. 5.4.2 y apéndice E]],
-      [Sus parámetros vienen de la tabla 13 del NIST, que recoge tiempos de recorrido de escalera y no salidas por una puerta, y el informe avisa de que su significado físico es menos claro#nist[tabla 13, p. 90; sec. 5.7, nota 27]. La tabla 12 sí representa el flujo por la puerta de la base, pero sus parámetros son muy distintos y no los hemos probado. El flujo medio de 0,42 personas/s es un flujo observado, no la capacidad de una puerta. Además, la velocidad ya depende de la densidad: dejarlo penalizaría dos veces. Y no figura en el Tema 3.],
+      [#dec(17)], [*Rachas de salida (Hawkes).* Sustituidas por #D(12).],
+      [E], [NIST#nist[tabla 13, p. 90; sec. 5.7, nota 27]],
+      [Sus parámetros son de tiempos de escalera, no de puertas, y la velocidad ya depende de la densidad: penalizaría dos veces.],
 
-      [#dec(18)], [*Weibull del NIST para el retardo.* Descartada; sustituida por la Gamma de #dd(5).],
+      [#dec(18)], [*Weibull del NIST para el retardo.* Sustituida por la Gamma de #D(5).],
       [E], [NIST#nist[tabla 18, p. 114]],
-      [Ese tiempo incluye la caminata y viene de simulacros. La Gamma modela el tiempo para completar una tarea (Tema 3, diap. 17).],
+      [Incluye la caminata; la Gamma modela el tiempo de una tarea (Tema 3, diap. 17).],
     )),
     caption: [Registro de decisiones de modelado.],
     kind: table,
@@ -513,9 +513,9 @@ Como los $ln rho$ son simétricos respecto a 0, la pendiente es $b = (y_3 - y_1)
 
 == Limitaciones <sec-limitaciones>
 - No se modela el comportamiento en grupo ni los choques y adelantamientos: los estudios lo observan, pero no hay datos para hacerlo a nivel de individuo (#dd(13, 14)).
-- La dispersión del retardo (Gamma con $k = "2,3"$) es una cota alta: el tiempo del NIST incluye la caminata y viene de simulacros. El ajuste es por momentos, sin contraste de bondad, y la media de 101 s sale de un único edificio (#dd(5)).
-- La fórmula logística de elección de salida es una deducción generada por IA a partir de tres puntos, y se apoya en oficinas de una o dos plantas (#dd(10)).
-- Si el usuario no da la escalera, se usa el perfil español por defecto: peldaños en el límite de la norma, dos tramos por planta y 3,5 m entre plantas. El perfil mueve $ell$ un ±5 %; la altura entre plantas, bastante más (#dd(1)).
+- La dispersión del retardo (Gamma con $k = "2,3"$) es una cota alta: el tiempo del NIST incluye la caminata y viene de simulacros. El ajuste es por momentos, sin contraste de bondad (con media 101 s, los extremos esperables en 348 personas serían de unos 5 a 380 s, frente a los 19 a 269 s observados), y la media sale de un único edificio (#dd(5)).
+- La fórmula logística de elección de salida es una deducción generada por IA a partir de tres puntos, y se apoya en oficinas de una o dos plantas; fuera de $rho in [1/2, 2]$ es extrapolación. El camino más corto (#D(7)) también viene de oficinas pequeñas con ocupantes que conocían el edificio (#dd(7, 10)).
+- Si el usuario no da la escalera, se usa el perfil español por defecto: peldaños en el límite de la norma, dos tramos por planta y 3,5 m entre plantas. El perfil mueve $ell$ un ±5 %; la altura entre plantas, bastante más. Las velocidades del NIST se midieron en escaleras de 15 a 20 cm de contrahuella#nist[tabla 4, pp. 47-48]: fuera de ese rango son extrapolación (#dd(1, 9)).
 - La velocidad en escalera se ajusta por momentos a la media armónica y la desviación que da el NIST; sin datos individuales no hay contraste de bondad (#dd(9)).
 - No se modelan las rachas de salida por la puerta (Hawkes) (#dd(17)).
 - La estructura de la planta como grafo es una hipótesis de diseño sin planos reales con resultados con los que contrastarla (#dd(2)).
