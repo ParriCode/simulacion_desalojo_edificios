@@ -1,18 +1,30 @@
-//! # Recursos del modelo: puertas, escaleras y lista de sucesos
+//! # Recursos del modelo: salas con su cola común, puertas, escaleras y lista de sucesos
 //!
-//! Las puertas son los únicos recursos con cola (D12). Cada sala atiende a
-//! tantas personas a la vez como puertas tenga, y cada puerta es un canal de
-//! capacidad 1 con cola FIFO: quien la cruza la ocupa un tiempo constante
-//! $s = 1 / (1,03 dot W)$, con $W$ el ancho de esa puerta. Hay una `Door` por
-//! cada conexión de tipo puerta de cada planta (`DoorKind::Interior`) y una por
-//! cada puerta a la calle (`DoorKind::Street`), al pie de su escalera. Un mismo
-//! canal sirve en los dos sentidos. No hay rachas de salida (D17): el ritmo de
-//! la puerta solo depende de su ancho.
+//! Cada sala (habitación, pasillo o rellano) es un servidor (`Server`) con una
+//! cola común FIFO y $c$ canales en paralelo, sus puertas (D12). Como en una
+//! heladería, la sala es el mostrador, quienes están en ella listos para salir
+//! forman una única cola y cada puerta es un empleado que atiende a una persona
+//! a la vez; no hace falta usar todas. La cola se ordena por el instante en que
+//! cada persona quedó lista para salir: al acabar el retardo en su habitación
+//! inicial o al llegar al punto de entrada de la sala. Se atiende al primero de
+//! la cola cuya puerta de ruta esté libre; quien tiene su puerta ocupada no
+//! pierde su puesto.
 //!
-//! `DoorStats` acumula lo que la réplica necesita para los resultados: personas
-//! atendidas, suma y máximo de la espera en cola, tamaño máximo de la cola (sin
-//! contar a quien cruza) y el primer inicio y el último fin de servicio, de los
-//! que sale el flujo medio.
+//! El servicio ocupa el canal mientras la persona recorre la sala hasta la
+//! puerta y la cruza: $t = d / v(D) + 1 / ("flujo" dot W)$, con $d$ la recta
+//! desde su posición hasta el punto de la puerta. Una puerta une dos salas y es
+//! canal de la que se deja, sea cual sea el sentido, con un solo indicador de
+//! ocupación (`Door::busy`). Hay una `Door` por cada conexión de tipo puerta de
+//! cada planta (`DoorKind::Interior`) y una por cada puerta a la calle
+//! (`DoorKind::Street`). Al pie de cada escalera, la calle es otro servidor con
+//! un único canal, su puerta, y servicio $s = 1 / ("flujo" dot W)$ ($d = 0$).
+//! Los pasos no son canales. No hay rachas de salida (D17).
+//!
+//! `QueueStats` acumula, por servidor, cuántas personas han empezado a ser
+//! atendidas, la suma y el máximo de la espera en cola y el tamaño máximo de
+//! la cola (sin contar a quien está en servicio). `DoorStats` acumula, por
+//! puerta, las personas que la han cruzado, el tiempo que ha estado ocupada y
+//! el primer inicio y el último fin de servicio, de los que sale el flujo medio.
 //!
 //! La escalera no tiene cola (D9): cada persona tarda $f dot ell / v$ en bajar.
 //! `StairStats` guarda los instantes en que llegan abajo quienes bajan desde una
@@ -26,7 +38,7 @@ use super::entitys::ExitKind;
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, VecDeque};
 
-/// Tiempo de paso por una puerta, $s = 1 / ("flujo" dot W)$ (D12).
+/// Tiempo de cruce de una puerta, $s = 1 / ("flujo" dot W)$ (D12).
 pub fn service_time(door_flow: f64, width: f64) -> f64 {
     1.0 / (door_flow * width)
 }
@@ -40,27 +52,19 @@ pub enum DoorKind {
     Street(ExitKind),
 }
 
-/// Acumuladores de una puerta durante la réplica.
+/// Acumuladores de una puerta (canal) durante la réplica.
 #[derive(Debug, Clone, Default)]
 pub struct DoorStats {
-    /// Personas que han terminado de cruzar.
+    /// Personas que han terminado su servicio en la puerta.
     pub served: usize,
-    /// Suma y máximo de las esperas en cola (s).
-    pub wait_sum: f64,
-    pub wait_max: f64,
-    /// Mayor número de personas esperando a la vez, sin contar a quien cruza.
-    pub max_queue: usize,
+    /// Tiempo total ocupada (s): suma de los servicios.
+    pub busy_time: f64,
     /// Primer inicio y último fin de servicio (s).
     pub first_start: Option<f64>,
     pub last_end: Option<f64>,
 }
 
 impl DoorStats {
-    /// Espera media en cola de quienes han cruzado (s).
-    pub fn mean_wait(&self) -> Option<f64> {
-        (self.served > 0).then(|| self.wait_sum / self.served as f64)
-    }
-
     /// Flujo medio: atendidos / (último fin − primer inicio), en personas/s.
     pub fn mean_flow(&self) -> Option<f64> {
         let (start, end) = (self.first_start?, self.last_end?);
@@ -68,17 +72,15 @@ impl DoorStats {
     }
 }
 
-/// Canal de servicio de capacidad 1 con cola FIFO.
+/// Canal de servicio de capacidad 1: una puerta.
 #[derive(Debug, Clone)]
 pub struct Door {
     pub kind: DoorKind,
     /// Ancho $W$ (m).
     pub width: f64,
-    /// Tiempo de paso $s$ (s).
+    /// Tiempo de cruce $s = 1 / ("flujo" dot W)$ (s), la parte fija del servicio.
     pub service: f64,
-    /// Personas esperando, por orden de llegada.
-    pub(crate) queue: VecDeque<usize>,
-    /// Persona que la está cruzando.
+    /// Persona en servicio en este canal.
     pub(crate) busy: Option<usize>,
     pub stats: DoorStats,
 }
@@ -89,10 +91,59 @@ impl Door {
             kind,
             width,
             service: service_time(door_flow, width),
-            queue: VecDeque::new(),
             busy: None,
             stats: DoorStats::default(),
         }
+    }
+}
+
+/// Qué atiende un servidor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServerKind {
+    /// Sala (nodo global): sus canales son sus puertas.
+    Node(usize),
+    /// Calle al pie de la escalera de esa salida: un canal, su puerta.
+    Street(ExitKind),
+}
+
+/// Acumuladores de la cola común de un servidor.
+#[derive(Debug, Clone, Default)]
+pub struct QueueStats {
+    /// Personas que han empezado a ser atendidas.
+    pub served: usize,
+    /// Suma y máximo de las esperas en la cola (s).
+    pub wait_sum: f64,
+    pub wait_max: f64,
+    /// Mayor número de personas esperando a la vez, sin contar a quien está en servicio.
+    pub max_queue: usize,
+}
+
+impl QueueStats {
+    /// Espera media en la cola de quienes ya han sido atendidos (s).
+    pub fn mean_wait(&self) -> Option<f64> {
+        (self.served > 0).then(|| self.wait_sum / self.served as f64)
+    }
+}
+
+/// Servidor con cola común FIFO y $c$ canales (puertas) en paralelo.
+#[derive(Debug, Clone)]
+pub struct Server {
+    pub kind: ServerKind,
+    /// Puertas que son canales del servidor, por índice de puerta.
+    pub channels: Vec<usize>,
+    /// Personas esperando, por el instante en que quedaron listas para salir.
+    pub(crate) queue: VecDeque<usize>,
+    pub stats: QueueStats,
+}
+
+impl Server {
+    pub fn new(kind: ServerKind, channels: Vec<usize>) -> Self {
+        Self { kind, channels, queue: VecDeque::new(), stats: QueueStats::default() }
+    }
+
+    /// Personas en la cola común, empezando por la cabeza.
+    pub fn queue(&self) -> impl ExactSizeIterator<Item = usize> + '_ {
+        self.queue.iter().copied()
     }
 }
 
@@ -122,15 +173,16 @@ impl StairStats {
 pub enum Event {
     /// Fin del retardo $R_i$ de la persona.
     ReactionEnd { person: usize },
-    /// La persona termina el tramo que anda dentro de su nodo: llega al punto
-    /// de su siguiente conexión o al centro del rellano de su escalera.
+    /// La persona termina el tramo que anda sin canal dentro de su nodo: llega
+    /// al punto de un paso o al centro del rellano de su escalera.
     LegEnd { person: usize },
     /// La persona llega al punto de entrada de `to` desde `from` (tras cruzar
     /// una puerta o un paso).
     NodeArrival { person: usize, from: usize, to: usize },
-    /// Termina el servicio de la puerta `door`.
-    DoorServiceEnd { door: usize },
-    /// La persona llega abajo y se pone ante la puerta a la calle de `exit`.
+    /// Termina el servicio del canal (puerta) `door`: quien lo ocupaba la ha
+    /// cruzado.
+    ServiceEnd { door: usize },
+    /// La persona llega abajo y se pone en la cola de la puerta a la calle de `exit`.
     StreetArrival { person: usize, exit: ExitKind },
 }
 
@@ -201,16 +253,16 @@ mod tests {
     #[test]
     fn events_leave_in_time_order_and_fifo_on_ties() {
         let mut queue = EventQueue::default();
-        queue.schedule(2.0, Event::DoorServiceEnd { door: 0 });
-        queue.schedule(1.0, Event::DoorServiceEnd { door: 1 });
-        queue.schedule(1.0, Event::DoorServiceEnd { door: 2 });
+        queue.schedule(2.0, Event::ServiceEnd { door: 0 });
+        queue.schedule(1.0, Event::ServiceEnd { door: 1 });
+        queue.schedule(1.0, Event::ServiceEnd { door: 2 });
         let order: Vec<_> = std::iter::from_fn(|| queue.pop()).collect();
         assert_eq!(
             order,
             vec![
-                (1.0, Event::DoorServiceEnd { door: 1 }),
-                (1.0, Event::DoorServiceEnd { door: 2 }),
-                (2.0, Event::DoorServiceEnd { door: 0 }),
+                (1.0, Event::ServiceEnd { door: 1 }),
+                (1.0, Event::ServiceEnd { door: 2 }),
+                (2.0, Event::ServiceEnd { door: 0 }),
             ]
         );
     }

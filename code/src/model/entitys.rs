@@ -9,10 +9,12 @@
 //! «Inicio de la simulación» ($t = 0$) y llegan a `Person::new` en un `Decision`.
 //! `waits` guarda cada espera en cola para poder explicar la espera acumulada.
 //!
-//! `Location` dice dónde está la persona en cada instante. Las variantes con
-//! `start` y `end` permiten a la interfaz interpolar la posición entre sucesos;
-//! al andar dentro de un nodo se guardan además el punto de partida y el de
-//! llegada (centro de la sala, punto de una conexión o centro del rellano).
+//! `Location` dice dónde está la persona en cada instante: reaccionando, en la
+//! cola común de su sala o de la calle (`InQueue`), en servicio en un canal
+//! (`InService`: anda hasta la puerta y la cruza), andando sin canal hacia un
+//! paso o el centro del rellano, bajando la escalera o fuera. Las variantes con
+//! `start` y `end` permiten a la interfaz interpolar la posición entre sucesos
+//! con sus puntos de partida y llegada (`Location::point_at`).
 
 use super::config::Point;
 
@@ -38,19 +40,32 @@ impl ExitKind {
 pub enum Location {
     /// En su habitación inicial, antes de terminar el retardo.
     Reacting { node: usize },
-    /// En la cola de una puerta. `node` es la sala que deja (`None` en la calle,
-    /// ante la puerta de salida tras bajar la escalera).
-    DoorQueue { door: usize, node: Option<usize> },
-    /// Cruzando una puerta durante su tiempo de servicio $s$.
-    Crossing {
+    /// En la cola común del servidor `server`, lista para salir. `node` es la
+    /// sala en que espera (`None` en la calle, ante la puerta de salida tras
+    /// bajar la escalera) y `at`, el punto desde el que saldrá: el centro de su
+    /// habitación inicial o el punto por el que entró en la sala.
+    InQueue {
+        server: usize,
+        node: Option<usize>,
+        at: Point,
+    },
+    /// En servicio en el canal `door` de su sala: anda en línea recta de `from`
+    /// hasta el punto de la puerta `to` a `speed` ($v(D)$ al empezar) y la
+    /// cruza en $s$. Ocupa el canal de `start` a `end`. En la calle `from` y
+    /// `to` coinciden (d = 0) y `node` es `None`.
+    InService {
         door: usize,
         node: Option<usize>,
+        from: Point,
+        to: Point,
+        speed: f64,
         start: f64,
         end: f64,
     },
-    /// Andando en línea recta dentro del nodo `node`, de `from` a `to`, a la
-    /// velocidad $v(D)$ del nodo. Al cruzar un paso con `largo` > 0, `from` y
-    /// `to` son el mismo punto (el del paso) y `node` es la sala que deja.
+    /// Andando sin canal en línea recta dentro del nodo `node`, de `from` a
+    /// `to`, a la velocidad $v(D)$ del nodo: hacia un paso o, en el rellano de
+    /// su escalera, hacia su centro. Al cruzar un paso con `largo` > 0, `from`
+    /// y `to` son el mismo punto (el del paso) y `node` es la sala que deja.
     Walking {
         node: usize,
         from: Point,
@@ -69,6 +84,23 @@ pub enum Location {
     Outside,
 }
 
+impl Location {
+    /// Posición en el plano en el instante `time` mientras se anda o se está
+    /// en servicio: interpolada en el tramo y, en servicio, quieta en la
+    /// puerta mientras la cruza. `None` en el resto de ubicaciones.
+    pub fn point_at(&self, time: f64) -> Option<Point> {
+        let (from, to, start, arrive) = match *self {
+            Location::Walking { from, to, start, end, .. } => (from, to, start, end),
+            Location::InService { from, to, speed, start, .. } => {
+                (from, to, start, start + from.distance(to) / speed)
+            }
+            _ => return None,
+        };
+        let fraction = if arrive > start { ((time - start) / (arrive - start)).clamp(0.0, 1.0) } else { 1.0 };
+        Some(Point::new(from.x + (to.x - from.x) * fraction, from.y + (to.y - from.y) * fraction))
+    }
+}
+
 /// Decisiones que se toman en $t = 0$ para una persona (ver `Building::new`).
 #[derive(Debug, Clone)]
 pub struct Decision {
@@ -81,11 +113,12 @@ pub struct Decision {
     pub stair_time: f64,
 }
 
-/// Espera en la cola de una puerta, anotada al empezar a cruzarla.
+/// Espera en una cola común, anotada al empezar el servicio.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct QueueWait {
+    /// Puerta (canal) que la atendió.
     pub door: usize,
-    /// Instante en que empieza a cruzar (fin de la espera).
+    /// Instante en que empieza el servicio (fin de la espera).
     pub start: f64,
     pub wait: f64,
 }
@@ -110,8 +143,8 @@ pub struct Person {
     /// Ruta fija hasta la escalera, como conexiones globales.
     pub route: Vec<usize>,
     /// Índice en `route` de la siguiente conexión que cruzará: hacia la que
-    /// anda, en cuya cola espera o que está cruzando. Avanza al llegar al nodo
-    /// siguiente.
+    /// anda, por la que espera en la cola de su sala o en cuyo servicio está.
+    /// Avanza al llegar al nodo siguiente.
     pub next_step: usize,
     /// Velocidad en escalera $v$ (m/s) y tiempo de bajada $t_"esc,i"$ (s).
     pub stair_speed: f64,
@@ -120,7 +153,7 @@ pub struct Person {
     pub door_arrival: Option<f64>,
     /// Salida al exterior $t_"sal,i"$ (s).
     pub evacuated_at: Option<f64>,
-    /// Suma de las esperas en las colas de todas las puertas (s).
+    /// Suma de las esperas en las colas comunes de las salas y de la calle (s).
     pub queue_wait: f64,
     /// Cada espera terminada, en orden.
     pub waits: Vec<QueueWait>,

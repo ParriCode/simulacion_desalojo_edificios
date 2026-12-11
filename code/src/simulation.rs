@@ -5,8 +5,11 @@
 //! `Simulation::new` captura el estado en $t = 0$. `step` pide al edificio que
 //! procese los sucesos hasta el siguiente segundo y guarda un fotograma con la
 //! `Location` de cada persona, ordenadas por identificador, junto con la
-//! siguiente conexión de su ruta (`next_step`) y la espera acumulada en colas
-//! hasta ese instante, y las personas atendidas por cada puerta. Así la
+//! siguiente conexión de su ruta (`next_step`) y la espera acumulada en las
+//! colas comunes hasta ese instante, y las personas atendidas por cada puerta.
+//! Guarda también la cola común de cada servidor en orden (`queues`), para
+//! dibujarla empezando por la cabeza; qué canales están ocupados se deduce de
+//! las ubicaciones (`InService`). Así la
 //! interfaz puede explicar las decisiones de cada persona en cada fotograma. `run` repite hasta
 //! que han salido todas (100 %), aunque $T_95$ ya se haya alcanzado antes.
 //!
@@ -24,7 +27,8 @@ pub struct PersonState {
     pub location: Location,
     /// Índice en su ruta de la siguiente conexión que tomará.
     pub next_step: usize,
-    /// Espera en colas acumulada hasta el fotograma, incluida la cola actual (s).
+    /// Espera en colas comunes acumulada hasta el fotograma, incluida la cola
+    /// actual (s).
     pub queue_wait: f64,
 }
 
@@ -37,6 +41,9 @@ pub struct SimulationFrame {
     pub people: Vec<PersonState>,
     /// Personas que ha atendido cada puerta hasta el fotograma.
     pub door_served: Vec<usize>,
+    /// Cola común de cada servidor (mismo índice que `Building::servers`),
+    /// empezando por la cabeza.
+    pub queues: Vec<Vec<u32>>,
 }
 
 impl SimulationFrame {
@@ -46,7 +53,7 @@ impl SimulationFrame {
             .iter()
             .map(|person| {
                 let waiting = match person.location {
-                    Location::DoorQueue { .. } => (time as f64 - person.queued_at).max(0.0),
+                    Location::InQueue { .. } => (time as f64 - person.queued_at).max(0.0),
                     _ => 0.0,
                 };
                 PersonState {
@@ -58,7 +65,12 @@ impl SimulationFrame {
             })
             .collect();
         let door_served = building.doors().iter().map(|door| door.stats.served).collect();
-        Self { time, people, door_served }
+        let queues = building
+            .servers()
+            .iter()
+            .map(|server| server.queue().map(|id| id as u32).collect())
+            .collect();
+        Self { time, people, door_served, queues }
     }
 }
 
@@ -154,6 +166,21 @@ mod tests {
         let served: Vec<_> = doors.iter().map(|door| door.stats.served).collect();
         assert_eq!(last.door_served, served);
         assert!(frames[0].door_served.iter().all(|&count| count == 0));
+        // Las colas del fotograma son las de quienes están en `InQueue`.
+        let mut queued = 0;
+        for frame in frames {
+            for (server, queue) in frame.queues.iter().enumerate() {
+                for &id in queue {
+                    let location = frame.people[id as usize].location;
+                    assert!(matches!(location, Location::InQueue { server: s, .. } if s == server));
+                }
+                queued += queue.len();
+            }
+            let in_queue = frame.people.iter().filter(|p| matches!(p.location, Location::InQueue { .. })).count();
+            assert_eq!(in_queue, frame.queues.iter().map(Vec::len).sum::<usize>());
+        }
+        assert!(queued > 0, "El ejemplo forma colas");
+        assert!(last.queues.iter().all(Vec::is_empty));
     }
 
     #[test]

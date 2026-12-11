@@ -9,12 +9,22 @@
 //! escalera da cuántas personas bajaron desde plantas superiores y cada cuántos
 //! segundos llegó una abajo, de media.
 //!
+//! Cada sala es un servidor con cola común (D12): para cada sala con puertas da
+//! las personas atendidas, la cola máxima y la espera media y máxima en su
+//! cola. Para cada puerta interior (canal) da las personas que la cruzaron, el
+//! tiempo que estuvo ocupada y su flujo medio. Las salas se nombran
+//! «P<planta> <sala>» y las puertas «P<planta> <sala> <-> <sala>».
+//!
 //! `write_csv` escribe todas las réplicas con las columnas
 //! `replica,metrica,elemento,valor` y añade filas `media` con la media de
 //! $T_95$ y $T_100$ entre réplicas. Los valores ausentes (por ejemplo, el flujo
-//! de una puerta que nadie usó) quedan vacíos.
+//! de una puerta que nadie usó) quedan vacíos. Las filas de las salas son
+//! `atendidos_sala`, `cola_maxima_sala`, `espera_media_sala_s` y
+//! `espera_maxima_sala_s`; las de las puertas interiores, `atendidos_puerta`,
+//! `tiempo_ocupada_puerta_s` y `flujo_medio_puerta_interior_pers_s`.
 
 use crate::model::entitys::ExitKind;
+use crate::model::resources::{DoorKind, ServerKind};
 use crate::model::system::Building;
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
@@ -32,6 +42,36 @@ pub struct ExitResult {
     pub mean_wait: Option<f64>,
     pub max_wait: f64,
     pub max_queue: usize,
+    /// Flujo medio en personas/s.
+    pub mean_flow: Option<f64>,
+}
+
+/// Resumen de la cola común de una sala con puertas.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RoomResult {
+    /// Nodo global.
+    pub node: usize,
+    /// «P<planta> <sala>».
+    pub name: String,
+    /// Puertas (canales) de la sala.
+    pub channels: usize,
+    /// Personas que empezaron su servicio en la sala.
+    pub served: usize,
+    pub max_queue: usize,
+    pub mean_wait: Option<f64>,
+    pub max_wait: f64,
+}
+
+/// Resumen de una puerta interior (canal).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DoorResult {
+    /// Índice de la puerta en el edificio.
+    pub door: usize,
+    /// «P<planta> <sala> <-> <sala>».
+    pub name: String,
+    pub served: usize,
+    /// Tiempo total ocupada (s).
+    pub busy_time: f64,
     /// Flujo medio en personas/s.
     pub mean_flow: Option<f64>,
 }
@@ -60,6 +100,10 @@ pub struct SimulationResult {
     pub mean_wait: f64,
     pub exits: Vec<ExitResult>,
     pub stairs: Vec<StairResult>,
+    /// Salas con puertas, por nodo global.
+    pub rooms: Vec<RoomResult>,
+    /// Puertas interiores, por índice de puerta.
+    pub doors: Vec<DoorResult>,
 }
 
 impl SimulationResult {
@@ -79,14 +123,15 @@ impl SimulationResult {
             .filter_map(|exit| {
                 let door = building.street_door(exit)?;
                 let stats = &building.doors()[door].stats;
+                let queue = &building.servers()[building.street_server(exit)?].stats;
                 Some(ExitResult {
                     exit,
                     door,
                     evacuated: stats.served,
                     percent: 100.0 * stats.served as f64 / divisor,
-                    mean_wait: stats.mean_wait(),
-                    max_wait: stats.wait_max,
-                    max_queue: stats.max_queue,
+                    mean_wait: queue.mean_wait(),
+                    max_wait: queue.wait_max,
+                    max_queue: queue.max_queue,
                     mean_flow: stats.mean_flow(),
                 })
             })
@@ -101,6 +146,45 @@ impl SimulationResult {
                 mean_interval: stair.mean_interval(),
             })
             .collect();
+        let plan = building.plan();
+        let room_name = |node: usize| {
+            let (floor, local) = building.split_node(node);
+            format!("P{floor} {}", plan.nodes[local].name)
+        };
+        let rooms = building
+            .servers()
+            .iter()
+            .filter(|server| !server.channels.is_empty())
+            .filter_map(|server| match server.kind {
+                ServerKind::Node(node) => Some(RoomResult {
+                    node,
+                    name: room_name(node),
+                    channels: server.channels.len(),
+                    served: server.stats.served,
+                    max_queue: server.stats.max_queue,
+                    mean_wait: server.stats.mean_wait(),
+                    max_wait: server.stats.wait_max,
+                }),
+                ServerKind::Street(_) => None,
+            })
+            .collect();
+        let doors = building
+            .doors()
+            .iter()
+            .enumerate()
+            .filter_map(|(door, data)| {
+                let DoorKind::Interior { connection } = data.kind else { return None };
+                let (floor, local) = building.split_connection(connection);
+                let link = &plan.connections[local];
+                Some(DoorResult {
+                    door,
+                    name: format!("P{floor} {} <-> {}", plan.nodes[link.a].name, plan.nodes[link.b].name),
+                    served: data.stats.served,
+                    busy_time: data.stats.busy_time,
+                    mean_flow: data.stats.mean_flow(),
+                })
+            })
+            .collect();
         Some(Self {
             seed: building.seed(),
             population,
@@ -112,6 +196,8 @@ impl SimulationResult {
             mean_wait: mean(&|p| p.queue_wait),
             exits,
             stairs,
+            rooms,
+            doors,
         })
     }
 }
@@ -119,6 +205,29 @@ impl SimulationResult {
 /// Media de una métrica entre réplicas.
 pub fn mean_of(results: &[SimulationResult], metric: fn(&SimulationResult) -> f64) -> f64 {
     results.iter().map(metric).sum::<f64>() / results.len().max(1) as f64
+}
+
+impl SimulationResult {
+    /// Las `count` salas con mayor cola máxima (a igualdad, por orden de nodo).
+    pub fn longest_queues(&self, count: usize) -> Vec<&RoomResult> {
+        let mut rooms: Vec<&RoomResult> = self.rooms.iter().collect();
+        rooms.sort_by(|a, b| b.max_queue.cmp(&a.max_queue).then(a.node.cmp(&b.node)));
+        rooms.truncate(count);
+        rooms
+    }
+
+    /// Las `count` puertas interiores más usadas (a igualdad, por índice).
+    pub fn busiest_doors(&self, count: usize) -> Vec<&DoorResult> {
+        let mut doors: Vec<&DoorResult> = self.doors.iter().collect();
+        doors.sort_by(|a, b| b.served.cmp(&a.served).then(a.door.cmp(&b.door)));
+        doors.truncate(count);
+        doors
+    }
+}
+
+/// Nombre apto para una celda del CSV (sin comas).
+fn cell(name: &str) -> String {
+    name.replace(',', ";")
 }
 
 /// Escribe el CSV de todas las réplicas en `path`.
@@ -158,6 +267,29 @@ pub fn write_csv(results: &[SimulationResult], writer: &mut impl Write) -> io::R
                 ("espera_maxima_puerta_s", format!("{:.6}", exit.max_wait)),
                 ("cola_maxima_puerta", exit.max_queue.to_string()),
                 ("flujo_medio_puerta_pers_s", optional(exit.mean_flow)),
+            ];
+            for (metric, value) in rows {
+                writeln!(writer, "{replica},{metric},{name},{value}")?;
+            }
+        }
+        for room in &result.rooms {
+            let name = cell(&room.name);
+            let rows = [
+                ("atendidos_sala", room.served.to_string()),
+                ("cola_maxima_sala", room.max_queue.to_string()),
+                ("espera_media_sala_s", optional(room.mean_wait)),
+                ("espera_maxima_sala_s", format!("{:.6}", room.max_wait)),
+            ];
+            for (metric, value) in rows {
+                writeln!(writer, "{replica},{metric},{name},{value}")?;
+            }
+        }
+        for door in &result.doors {
+            let name = cell(&door.name);
+            let rows = [
+                ("atendidos_puerta", door.served.to_string()),
+                ("tiempo_ocupada_puerta_s", format!("{:.6}", door.busy_time)),
+                ("flujo_medio_puerta_interior_pers_s", optional(door.mean_flow)),
             ];
             for (metric, value) in rows {
                 writeln!(writer, "{replica},{metric},{name},{value}")?;
@@ -224,5 +356,24 @@ mod tests {
         )));
         assert!(csv.contains("\n0,cola_maxima_puerta,Principal,"));
         assert!(csv.contains("\n0,intervalo_medio_escalera_s,Emergencia,"));
+
+        // Salas: cola común de cada sala con puertas (10 por planta) y puertas
+        // interiores (10 por planta), con su nombre y planta.
+        assert_eq!(first.rooms.len(), 50);
+        assert_eq!(first.doors.len(), 50);
+        let served: usize = first.doors.iter().map(|door| door.served).sum();
+        let started: usize = first.rooms.iter().map(|room| room.served).sum();
+        assert_eq!(served, started);
+        let office = first.rooms.iter().find(|room| room.name == "P4 Despacho 1").unwrap();
+        assert_eq!(office.channels, 1);
+        let corridor = first.rooms.iter().find(|room| room.name == "P0 Pasillo").unwrap();
+        assert_eq!(corridor.channels, 9);
+        assert!(first.longest_queues(3).windows(2).all(|p| p[0].max_queue >= p[1].max_queue));
+        let room = first.longest_queues(1)[0];
+        assert!(csv.contains(&format!("\n0,cola_maxima_sala,{},{}\n", room.name, room.max_queue)));
+        let door = first.busiest_doors(1)[0];
+        assert!(csv.contains(&format!("\n0,atendidos_puerta,{},{}\n", door.name, door.served)));
+        assert!(csv.contains("\n0,tiempo_ocupada_puerta_s,P2 Sala de reuniones <-> Pasillo,"));
+        assert!(csv.contains("\n0,espera_media_sala_s,P3 Despacho 6,"));
     }
 }

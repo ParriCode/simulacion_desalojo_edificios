@@ -16,18 +16,21 @@
 //! - la puerta a la calle de cada escalera, en la pared exterior de su rellano
 //!   (el lado de la caja más cercano, como el hueco de la vista 3D).
 //!
-//! `draw_floor` dibuja con ese plano el fotograma de una planta: el nombre de
-//! cada sala con cuántas personas cuenta, en cuadrícula quienes aún reaccionan,
-//! quien anda dentro de una sala interpolado en su tramo recto (centro, puntos
-//! de las conexiones y centro del rellano), quien espera junto a su puerta, en
-//! el lado de la sala que deja, quien cruza una puerta sobre ella, quien baja
-//! por la escalera a esa altura dentro de su rellano y, en la planta baja, las
-//! colas de las puertas a la calle. Registra las zonas del puntero: personas,
-//! nombres de sala, puertas interiores, rellanos y puertas a la calle.
+//! `draw_floor` dibuja con ese plano el fotograma de una planta. Cada sala es un
+//! servidor con una cola común (D12): junto a su nombre se ve cuántas personas
+//! cuenta y el tamaño de su cola, y dentro, en cuadrícula, su cola común
+//! empezando por la cabeza (amarillo) y quienes aún reaccionan (ocre). Quien
+//! está en servicio va en blanco por su tramo recto hacia la puerta (y se queda
+//! en ella mientras la cruza), y la puerta cuyo canal está ocupado también se
+//! pinta en blanco. Quien anda sin canal (hacia un paso o el centro del
+//! rellano) va en amarillo por su tramo. Además, quien baja por la escalera a
+//! esa altura dentro de su rellano y, en la planta baja, la cola común de cada
+//! puerta a la calle. Registra las zonas del puntero: personas, nombres de
+//! sala, puertas interiores, rellanos y puertas a la calle.
 
 use super::building3d::stair_height;
-use super::hover::{Hits, Target};
-use super::{ACCENT, MUTED, OUTLINE, Scene, centered_text, draw_people_grid, draw_person, progress};
+use super::hover::{Hits, Target, busy_doors};
+use super::{ACCENT, MUTED, OUTLINE, REACTING, Scene, centered_text, draw_people_grid, draw_person_colored};
 use crate::model::config::{ConnectionKind, FloorPlan, NodeKind, NodeTemplate, Point, shared_wall};
 use crate::model::entitys::{ExitKind, Location};
 use crate::model::resources::DoorKind;
@@ -252,50 +255,34 @@ pub fn draw_floor(scene: &Scene, floor: usize, layout: &PlanLayout, hits: &mut H
     let building = scene.building;
     let plan = building.plan();
     let (n, m) = (plan.nodes.len(), plan.connections.len());
+    let people = &scene.frame.people;
 
-    // Reparto del fotograma en la planta. \`count\` es cuántas personas cuenta
+    // Reparto del fotograma en la planta. `count` es cuántas personas cuenta
     // cada sala (las que la densidad del modelo tiene en ella).
     let mut count = vec![0usize; n];
     let mut reacting: Vec<Vec<&PersonState>> = vec![Vec::new(); n];
     let mut in_stair: HashMap<ExitKind, Vec<&PersonState>> = HashMap::new();
-    let mut street_queue: HashMap<ExitKind, Vec<&PersonState>> = HashMap::new();
-    let mut queued = vec![0usize; building.doors().len()];
-    // Cola de cada puerta interior de la planta, por orden de llegada, con la sala que dejan.
-    let mut door_queue: HashMap<usize, Vec<(usize, &PersonState)>> = HashMap::new();
-    let mut crossing: Vec<(usize, &PersonState)> = Vec::new();
-    let mut walking = Vec::new();
-    for person in &scene.frame.people {
+    let mut moving = Vec::new();
+    let mut street_service: Vec<(ExitKind, &PersonState)> = Vec::new();
+    for person in people {
         let here = |node: usize| node / n == floor;
         match person.location {
             Location::Reacting { node } if here(node) => {
                 count[node % n] += 1;
                 reacting[node % n].push(person);
             }
-            Location::DoorQueue { door, node } => {
-                queued[door] += 1;
-                match (node, building.doors()[door].kind) {
-                    (Some(node), _) if here(node) => {
-                        count[node % n] += 1;
-                        door_queue.entry(door).or_default().push((node % n, person));
-                    }
-                    (None, DoorKind::Street(exit)) if floor == 0 => {
-                        street_queue.entry(exit).or_default().push(person)
-                    }
-                    _ => {}
-                }
-            }
-            Location::Crossing { door, node, .. } => {
-                if let Some(node) = node.filter(|&node| here(node)) {
-                    count[node % n] += 1;
-                }
-                if node.map_or(floor == 0, here) {
-                    crossing.push((door, person));
-                }
-            }
-            Location::Walking { node, from, to, start, end } if here(node) => {
+            Location::InQueue { node: Some(node), .. } if here(node) => count[node % n] += 1,
+            Location::InService { node: Some(node), .. } | Location::Walking { node, .. } if here(node) => {
                 count[node % n] += 1;
-                let (a, b) = (layout.point(from), layout.point(to));
-                walking.push((a.lerp(b, progress(scene.time, start, end)), person));
+                if let Some(point) = person.location.point_at(scene.time) {
+                    let service = matches!(person.location, Location::InService { .. });
+                    moving.push((layout.point(point), service, person));
+                }
+            }
+            Location::InService { door, node: None, .. } if floor == 0 => {
+                if let DoorKind::Street(exit) = building.doors()[door].kind {
+                    street_service.push((exit, person));
+                }
             }
             Location::Stairs { exit, floor: from, start, end }
                 if stair_height(from, start, end, scene.time, 1.0).round() as usize == floor =>
@@ -305,8 +292,10 @@ pub fn draw_floor(scene: &Scene, floor: usize, layout: &PlanLayout, hits: &mut H
             _ => {}
         }
     }
+    let busy = busy_doors(scene.frame);
 
-    // Suelo de las salas, paredes, pasos abiertos y puertas.
+    // Suelo de las salas, paredes, pasos abiertos y puertas (blancas si su
+    // canal está ocupado).
     for (local, room) in layout.rooms.iter().enumerate() {
         let landing = landing_exit(plan, local).is_some();
         let fill = if landing { Color::new(0.16, 0.16, 0.17, 1.0) } else { Color::new(0.06, 0.06, 0.07, 1.0) };
@@ -321,113 +310,86 @@ pub fn draw_floor(scene: &Scene, floor: usize, layout: &PlanLayout, hits: &mut H
     for (local, door) in layout.doors.iter().enumerate() {
         let Some(segment) = *door else { continue };
         let Some(&id) = scene.interior_doors.get(&(floor * m + local)) else { continue };
-        draw_line(segment.0.x, segment.0.y, segment.1.x, segment.1.y, 4.0, ACCENT);
-        if queued[id] > 0 {
-            let at = middle(segment);
-            draw_text(queued[id].to_string(), at.x + 5.0, at.y - 5.0, 14.0, WHITE);
-        }
+        let color = if busy.contains(&id) { WHITE } else { ACCENT };
+        draw_line(segment.0.x, segment.0.y, segment.1.x, segment.1.y, 4.0, color);
         hits.push_rect(segment_zone(segment, 6.0), Target::Door(id));
     }
 
-    // Nombres de las salas con cuántas personas cuentan; en cuadrícula quienes
-    // reaccionan y, en los rellanos, quien baja por la escalera.
+    // Nombre de cada sala con cuántas personas cuenta y, si hay cola, su
+    // tamaño. Dentro, en cuadrícula: la cola común empezando por la cabeza
+    // (amarillo), quienes aún reaccionan (ocre) y, en los rellanos, quien baja
+    // por la escalera a esa altura.
     for (local, room) in layout.rooms.iter().enumerate() {
         let node = &plan.nodes[local];
         let exit = landing_exit(plan, local);
-        let mut people = reacting[local].clone();
+        let queue: Vec<&PersonState> = scene.frame.queues[floor * n + local]
+            .iter()
+            .map(|&id| &people[id as usize])
+            .collect();
+        let mut grid: Vec<(&PersonState, Color)> = queue.iter().map(|&p| (p, ACCENT)).collect();
+        grid.extend(reacting[local].iter().map(|&p| (p, REACTING)));
         let mut total = count[local];
         if let Some(exit) = exit {
             let stairs = in_stair.get(&exit).map(Vec::as_slice).unwrap_or_default();
-            people.extend(stairs);
+            grid.extend(stairs.iter().map(|&p| (p, ACCENT)));
             total += stairs.len();
             hits.push_rect(*room, Target::Stair(exit));
         }
-        let count = total.to_string();
+        let count = if queue.is_empty() { total.to_string() } else { format!("{total} · cola {}", queue.len()) };
         let count_width = measure_text(&count, None, 14, 1.0).width;
         let title = super::fit_text(&node.name, room.w - count_width - 18.0, 15.0);
         let size = measure_text(&title, None, 15, 1.0);
         draw_text(&title, room.x + 6.0, room.y + 16.0, 15.0, WHITE);
-        draw_text(&count, room.right() - count_width - 6.0, room.y + 16.0, 14.0, MUTED);
+        draw_text(&count, room.right() - count_width - 6.0, room.y + 16.0, 14.0, if queue.is_empty() { MUTED } else { ACCENT });
         let label = Rect::new(room.x + 3.0, room.y + 2.0, size.width + 6.0, 18.0);
         hits.push_rect(label, exit.map_or(Target::Room(floor * n + local), Target::Stair));
-        draw_people_grid(
-            &people,
-            Rect::new(room.x + 5.0, room.y + 22.0, room.w - 10.0, room.h - 27.0),
-            hits,
-        );
+        draw_colored_grid(&grid, Rect::new(room.x + 5.0, room.y + 22.0, room.w - 10.0, room.h - 27.0), hits);
     }
 
-    // Puertas a la calle, en la planta baja, con su cola fuera del edificio.
+    // Puertas a la calle, en la planta baja, con su cola común fuera del edificio.
+    let size = (layout.scale * 0.25).clamp(6.0, 10.0);
     if floor == 0 {
         for street in &layout.street {
             let Some(door) = building.street_door(street.exit) else { continue };
             let (a, b) = street.segment;
-            draw_line(a.x, a.y, b.x, b.y, 5.0, ACCENT);
+            let color = if busy.contains(&door) { WHITE } else { ACCENT };
+            draw_line(a.x, a.y, b.x, b.y, 5.0, color);
             hits.push_rect(segment_zone(street.segment, 7.0), Target::Door(door));
             let center = middle(street.segment) + street.outward * 52.0;
-            let queue = Rect::new(center.x - 40.0, center.y - 30.0, 80.0, 60.0);
-            centered_text("Calle", center.x, queue.y - 6.0, 15.0, ACCENT);
+            let queue_area = Rect::new(center.x - 40.0, center.y - 30.0, 80.0, 60.0);
+            centered_text("Calle", center.x, queue_area.y - 6.0, 15.0, ACCENT);
             let label_width = measure_text("Calle", None, 15, 1.0).width;
             hits.push_rect(
-                Rect::new(center.x - label_width / 2.0 - 3.0, queue.y - 20.0, label_width + 6.0, 18.0),
+                Rect::new(center.x - label_width / 2.0 - 3.0, queue_area.y - 20.0, label_width + 6.0, 18.0),
                 Target::Door(door),
             );
-            let people = street_queue.get(&street.exit).map(Vec::as_slice).unwrap_or_default();
-            draw_people_grid(people, queue, hits);
+            let queue: Vec<&PersonState> = building
+                .street_server(street.exit)
+                .map(|server| scene.frame.queues[server].iter().map(|&id| &people[id as usize]).collect())
+                .unwrap_or_default();
+            draw_people_grid(&queue, queue_area, hits);
+            for (exit, person) in &street_service {
+                if *exit == street.exit {
+                    draw_person_colored(middle(street.segment), size, WHITE, person.id, hits);
+                }
+            }
         }
     }
 
-    // Colas de las puertas interiores, junto a la puerta en el lado de la sala
-    // que dejan; quien cruza una puerta, sobre ella; quien anda, en su tramo.
-    let size = (layout.scale * 0.25).clamp(6.0, 10.0);
-    for (door, people) in &door_queue {
-        let DoorKind::Interior { connection } = building.doors()[*door].kind else { continue };
-        let Some(segment) = layout.doors[connection % m] else { continue };
-        for (index, position) in queue_positions(segment, people, layout, size).into_iter().enumerate() {
-            draw_person(position, size, people[index].1.id, hits);
-        }
-    }
-    for (door, person) in crossing {
-        let at = match building.doors()[door].kind {
-            DoorKind::Interior { connection } => layout.doors[connection % m].map(middle),
-            DoorKind::Street(exit) => layout.street.iter().find(|s| s.exit == exit).map(|s| middle(s.segment)),
-        };
-        if let Some(at) = at {
-            draw_person(at, size, person.id, hits);
-        }
-    }
-    for (position, person) in walking {
-        draw_person(position, size, person.id, hits);
+    // Quien anda o está en servicio, en su tramo: en servicio va en blanco
+    // hacia su puerta y se queda en ella mientras la cruza.
+    for (position, service, person) in moving {
+        draw_person_colored(position, size, if service { WHITE } else { ACCENT }, person.id, hits);
     }
 }
 
-/// Posiciones de quienes esperan en la cola de una puerta: en filas de cuatro
-/// paralelas a la puerta, empezando junto a ella y entrando en la sala que deja
-/// cada uno.
-fn queue_positions(segment: Segment, people: &[(usize, &PersonState)], layout: &PlanLayout, size: f32) -> Vec<Vec2> {
-    let center = middle(segment);
-    let along = (segment.1 - segment.0).normalize_or_zero();
-    let normal = vec2(-along.y, along.x);
-    let spacing = size * 1.35;
-    let mut totals: HashMap<usize, usize> = HashMap::new();
-    for &(room, _) in people {
-        *totals.entry(room).or_default() += 1;
+/// Personas en cuadrícula, cada una con su color.
+fn draw_colored_grid(people: &[(&PersonState, Color)], area: Rect, hits: &mut Hits) {
+    let (cells, spacing) = super::grid_cells(people.len(), area, 18.0);
+    let size = (spacing - 5.0).max(2.0);
+    for (&(person, color), center) in people.iter().zip(cells) {
+        draw_person_colored(center, size, color, person.id, hits);
     }
-    let mut ranks: HashMap<usize, usize> = HashMap::new();
-    people
-        .iter()
-        .map(|&(room, _)| {
-            // Lado de la puerta en que está la sala.
-            let inward = if normal.dot(layout.rooms[room].center() - center) >= 0.0 { normal } else { -normal };
-            let rank = ranks.entry(room).or_default();
-            let (row, column) = (*rank / 4, *rank % 4);
-            *rank += 1;
-            // Cada fila, centrada en la puerta.
-            let in_row = (totals[&room] - row * 4).min(4);
-            let offset = column as f32 - (in_row as f32 - 1.0) / 2.0;
-            center + inward * spacing * (row as f32 + 1.0) + along * spacing * offset
-        })
-        .collect()
 }
 
 /// Salida cuyo rellano es la sala local `local`.
@@ -532,33 +494,6 @@ mod tests {
             assert!(near(corner.x, room.x) && near(corner.y, room.y));
             assert!(near(layout.point(node.center()).distance(room.center()), 0.0));
         }
-    }
-
-    #[test]
-    fn queued_people_wait_next_to_their_door_inside_the_room_they_leave() {
-        let plan = example();
-        let layout = plan_layout(&plan, Rect::new(0.0, 0.0, 640.0, 280.0));
-        let office = index(&plan, "Despacho 2");
-        // Puerta Despacho 2 -> Pasillo (conexión 3), en la pared y = 6 m.
-        let door = layout.doors[3].unwrap();
-        let state = |id| PersonState { id, location: Location::Outside, next_step: 0, queue_wait: 0.0 };
-        let people: Vec<PersonState> = (0..6).map(state).collect();
-        let queue: Vec<(usize, &PersonState)> = people.iter().map(|p| (office, p)).collect();
-        let positions = queue_positions(door, &queue, &layout, 8.0);
-        assert_eq!(positions.len(), 6);
-        let room = layout.rooms[office];
-        for position in &positions {
-            // Dentro del despacho (por encima de la pared) y cerca de la puerta.
-            assert!(position.y < door.0.y && room.contains(*position), "{position:?}");
-            assert!(position.distance(middle(door)) < 40.0);
-        }
-        // Los cuatro primeros, en la primera fila, junto a la puerta.
-        assert!(positions[..4].iter().all(|p| near(p.y, door.0.y - 8.0 * 1.35)));
-        assert!(near(positions[4].y, door.0.y - 2.0 * 8.0 * 1.35));
-        // Cada fila va centrada en la puerta: una persona sola, justo delante.
-        let alone = queue_positions(door, &queue[..1], &layout, 8.0);
-        assert!(near(alone[0].x, middle(door).x));
-        assert!(near((positions[4].x + positions[5].x) / 2.0, middle(door).x));
     }
 
     #[test]

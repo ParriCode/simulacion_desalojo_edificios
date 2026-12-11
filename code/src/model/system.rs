@@ -23,40 +23,52 @@
 //! al acabar el retardo es estadísticamente equivalente.
 //!
 //! Crea las puertas (una por conexión de tipo puerta de cada planta y una a la
-//! calle por cada escalera) y programa un «Fin de reacción» por persona. Todo
-//! el azar sale de un `StdRng` con la semilla de la réplica, así que la misma
-//! semilla da la misma réplica. Orden de los sorteos: planta a planta y
-//! persona a persona, (1) habitación, (2) retardo $R_i$, (3) un uniforme para
-//! la salida, solo si las dos escaleras son accesibles, y (4) la velocidad de
-//! escalera (que, por el rechazo, puede consumir varios números). Los sucesos
-//! posteriores no consumen azar.
+//! calle por cada escalera) y los servidores: uno por sala de cada planta, con
+//! sus puertas como canales, y uno por puerta a la calle (ver `resources`).
+//! Programa un «Fin de reacción» por persona. Todo el azar sale de un `StdRng`
+//! con la semilla de la réplica, así que la misma semilla da la misma réplica.
+//! Orden de los sorteos: planta a planta y persona a persona, (1) habitación,
+//! (2) retardo $R_i$, (3) un uniforme para la salida, solo si las dos escaleras
+//! son accesibles, y (4) la velocidad de escalera (que, por el rechazo, puede
+//! consumir varios números). Los sucesos posteriores no consumen azar.
 //!
 //! ## Sucesos
 //!
-//! - *Fin de reacción*: la persona empieza a andar el primer tramo, del centro
-//!   de su habitación al punto de la primera conexión de su ruta.
-//! - *Tramo* (`start_leg`): recta dentro del nodo en que está, a $v(D)$ con
-//!   la densidad de ese nodo al empezarlo (D8), hasta el punto de la siguiente
-//!   conexión o, en el rellano de su escalera, hasta su centro. Programa el
-//!   Fin de tramo.
-//! - *Fin de tramo*: en el centro del rellano deja de contar en el nodo y baja;
-//!   ante una puerta se pone en su cola; ante un paso lo cruza al momento (o en
-//!   `largo` / $v(D)$ si tiene largo) y programa la Llegada a nodo.
-//! - *Llegada a nodo*: llega al punto de entrada del nodo siguiente; resta a la
-//!   persona del nodo que deja, la suma al nuevo y empieza el siguiente tramo.
-//!   La persona cuenta en un nodo mientras lo recorre y mientras espera o cruza
-//!   su puerta. La densidad cuenta a todos los presentes, también a quienes aún
-//!   reaccionan.
-//! - *Fin de servicio de puerta*: tras $s$ segundos, quien cruza una puerta
-//!   interior llega al otro lado; quien cruza una puerta a la calle queda
-//!   evacuado. Al llegar a $ceil(0,95 N)$ evacuados se anota $T_95$ y la réplica
-//!   sigue hasta el 100 % ($T_100$). La puerta atiende a la siguiente de la cola.
-//! - *Llegada a la puerta de la calle*: tras $t_"esc"$, anota $t_"ll"$ y se pone
-//!   en la cola de la puerta a la calle de su salida.
+//! Cada sala es un servidor con una cola común y un canal por puerta (D12).
+//! Una persona queda *lista para salir* de una sala al acabar su retardo (en el
+//! centro de su habitación inicial) o al llegar a su punto de entrada (`ready`):
+//!
+//! - si su siguiente conexión es una puerta, entra en la cola común de la sala
+//!   (`join_queue`) y se intenta atenderla (`dispatch`);
+//! - si es un paso, no hay canal ni cola: anda hasta el paso a $v(D)$ y lo cruza
+//!   en `largo` / $v(D)$ (Fin de tramo y Llegada a nodo);
+//! - si ya no le quedan conexiones está en el rellano de su escalera: anda sin
+//!   canal hasta su centro a $v(D)$ y, en el Fin de tramo, empieza a bajar.
+//!
+//! `dispatch` recorre la cola en orden y atiende al primero cuya puerta de ruta
+//! esté libre; quien tiene la puerta ocupada conserva su puesto. Se repite con
+//! el resto de la cola hasta que nadie más puede empezar, así que nunca hay más
+//! de $c$ personas en servicio en una sala. *Inicio de servicio* (`start_service`):
+//! ocupa el canal durante $t = d / v(D) + 1 / ("flujo" dot W)$, con $d$ la
+//! recta de su posición al punto de la puerta y $v(D)$ con la densidad de la
+//! sala en ese instante; anota su espera. *Fin de servicio* (`service_end`): la
+//! persona ha cruzado; tras una puerta interior se programa su Llegada a nodo
+//! al otro lado y, tras la puerta a la calle, queda evacuada. Al quedar libre
+//! la puerta se atiende de nuevo la cola de la sala que dejó y la de la sala
+//! del otro lado, en ese orden (la puerta es canal de las dos según el
+//! sentido). Al llegar a $ceil(0,95 N)$ evacuados se anota $T_95$ y la réplica
+//! sigue hasta el 100 % ($T_100$).
+//!
+//! *Llegada a nodo*: resta a la persona del nodo que deja, la suma al nuevo y
+//! queda lista para salir desde el punto de entrada. Una persona cuenta en un
+//! nodo mientras está en él (también en la cola y en servicio). La densidad
+//! cuenta a todos los presentes, también a quienes aún reaccionan.
+//! *Llegada a la puerta de la calle*: tras $t_"esc"$, anota $t_"ll"$ y entra en
+//! la cola común de la calle de su salida, con un único canal y $d = 0$.
 
 use super::config::{ConnectionKind, FloorPlan, NodeKind, Parameters, Point};
 use super::entitys::{Decision, ExitKind, Location, Person, QueueWait};
-use super::resources::{Door, DoorKind, Event, EventQueue, StairStats};
+use super::resources::{Door, DoorKind, Event, EventQueue, Server, ServerKind, StairStats};
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 use rand_distr::{Distribution, Gamma, Normal};
@@ -121,6 +133,11 @@ pub struct Building {
     connection_door: Vec<Option<usize>>,
     /// Puerta a la calle de la principal y de la emergencia.
     street_doors: [Option<usize>; 2],
+    /// Servidores: uno por nodo global (mismo índice) y, detrás, uno por
+    /// puerta a la calle.
+    servers: Vec<Server>,
+    /// Servidor de la calle de la principal y de la emergencia.
+    street_servers: [Option<usize>; 2],
     stairs: [StairStats; 2],
     /// Personas en cada nodo global.
     occupancy: Vec<usize>,
@@ -153,13 +170,28 @@ impl Building {
                 }
             }
         }
+        // Una sala por nodo global; sus canales son las puertas que la tocan.
+        let mut servers: Vec<Server> = (0..plan.floors * n)
+            .map(|node| Server::new(ServerKind::Node(node), Vec::new()))
+            .collect();
+        for (door, data) in doors.iter().enumerate() {
+            if let DoorKind::Interior { connection } = data.kind {
+                let (floor, local) = (connection / m, connection % m);
+                let link = &plan.connections[local];
+                servers[floor * n + link.a].channels.push(door);
+                servers[floor * n + link.b].channels.push(door);
+            }
+        }
         let mut street_doors = [None, None];
+        let mut street_servers = [None, None];
         for (slot, exit, stair, width) in [
             (0, ExitKind::Main, plan.main_stair, params.ancho_principal),
             (1, ExitKind::Emergency, plan.emergency_stair, params.ancho_emergencia),
         ] {
             if stair.is_some() {
                 street_doors[slot] = Some(doors.len());
+                street_servers[slot] = Some(servers.len());
+                servers.push(Server::new(ServerKind::Street(exit), vec![doors.len()]));
                 doors.push(Door::new(DoorKind::Street(exit), width, params.flujo_puerta));
             }
         }
@@ -233,6 +265,8 @@ impl Building {
             doors,
             connection_door,
             street_doors,
+            servers,
+            street_servers,
             stairs: [StairStats::new(ExitKind::Main), StairStats::new(ExitKind::Emergency)],
             occupancy,
             events,
@@ -263,6 +297,17 @@ impl Building {
     /// Puerta a la calle de una salida, si existe.
     pub fn street_door(&self, exit: ExitKind) -> Option<usize> {
         self.street_doors[exit_slot(exit)]
+    }
+
+    /// Servidores: los primeros, uno por nodo global con el mismo índice;
+    /// después, los de las puertas a la calle.
+    pub fn servers(&self) -> &[Server] {
+        &self.servers
+    }
+
+    /// Servidor de la calle de una salida, si existe.
+    pub fn street_server(&self, exit: ExitKind) -> Option<usize> {
+        self.street_servers[exit_slot(exit)]
     }
 
     pub fn stairs(&self) -> &[StairStats] {
@@ -320,10 +365,10 @@ impl Building {
     fn handle(&mut self, event: Event) {
         match event {
             Event::ReactionEnd { person } => {
-                // Todo se decidió en t = 0: solo empieza a andar desde el centro.
+                // Todo se decidió en t = 0: queda lista para salir desde el centro.
                 let start = self.people[person].start_node;
                 let center = self.plan.nodes[self.split_node(start).1].center();
-                self.start_leg(person, start, center);
+                self.ready(person, start, center);
             }
             Event::LegEnd { person } => self.leg_end(person),
             Event::NodeArrival { person, from, to } => {
@@ -333,17 +378,17 @@ impl Building {
                 let connection = self.people[person].next_connection().expect("Conexión cruzada");
                 let entry = self.plan.connections[self.split_connection(connection).1].point;
                 self.people[person].next_step += 1;
-                self.start_leg(person, to, entry);
+                self.ready(person, to, entry);
             }
-            Event::DoorServiceEnd { door } => self.door_service_end(door),
+            Event::ServiceEnd { door } => self.service_end(door),
             Event::StreetArrival { person, exit } => {
                 let floor = self.people[person].floor;
                 if floor > 0 {
                     self.stairs[exit_slot(exit)].arrivals.push(self.time);
                 }
                 self.people[person].door_arrival = Some(self.time);
-                let door = self.street_doors[exit_slot(exit)].expect("Escalera con puerta");
-                self.enqueue(person, door, None);
+                let server = self.street_servers[exit_slot(exit)].expect("Escalera con puerta");
+                self.join_queue(person, server, None, Point::default());
             }
         }
     }
@@ -362,26 +407,27 @@ impl Building {
         walking_speed(&self.plan.params, self.occupancy[node] as f64 / area)
     }
 
-    /// Empieza el tramo recto de la persona `id` dentro del nodo global `node`
-    /// desde `from`: hasta el punto de su siguiente conexión o, si ya no le
-    /// quedan, hasta el centro del rellano de su escalera.
-    fn start_leg(&mut self, id: usize, node: usize, from: Point) {
-        let now = self.time;
+    /// La persona `id` queda lista para salir del nodo global `node` desde
+    /// `from`: anda sin canal en línea recta hasta su próxima conexión (puerta
+    /// o paso) o, en su rellano, hasta el centro. Si el tramo acaba en una
+    /// puerta, entra en su cola al terminar de andar (`leg_end`).
+    fn ready(&mut self, id: usize, node: usize, from: Point) {
+        let local = self.split_node(node).1;
         let to = match self.people[id].next_connection() {
             Some(connection) => self.plan.connections[self.split_connection(connection).1].point,
             None => {
-                let local = self.split_node(node).1;
                 debug_assert_eq!(local, self.stair_of(self.people[id].exit));
                 self.plan.nodes[local].center()
             }
         };
+        let now = self.time;
         let end = now + from.distance(to) / self.node_speed(node);
         self.people[id].location = Location::Walking { node, from, to, start: now, end };
         self.events.schedule(end, Event::LegEnd { person: id });
     }
 
-    /// Fin de tramo: baja por la escalera, se pone en la cola de la puerta o
-    /// cruza el paso.
+    /// Fin de tramo sin canal: en el centro del rellano empieza a bajar; ante
+    /// un paso lo cruza en `largo` / $v(D)$ (al momento si no tiene largo).
     fn leg_end(&mut self, id: usize) {
         let now = self.time;
         let Location::Walking { node, to: point, .. } = self.people[id].location else {
@@ -398,11 +444,11 @@ impl Building {
             self.events.schedule(end, Event::StreetArrival { person: id, exit });
             return;
         };
-        if let Some(door) = self.connection_door[connection] {
-            self.enqueue(id, door, Some(node));
+        if self.connection_door[connection].is_some() {
+            // Ante la puerta: se pone en la cola común, ya sin distancia que andar.
+            self.join_queue(id, node, Some(node), point);
             return;
         }
-        // Paso: se cruza al momento, más su largo a la velocidad del nodo que deja.
         let link = &self.plan.connections[self.split_connection(connection).1];
         let to = floor * self.plan.nodes.len() + link.other(local);
         let length = link.length;
@@ -411,42 +457,80 @@ impl Building {
         self.events.schedule(end, Event::NodeArrival { person: id, from: node, to });
     }
 
-    fn enqueue(&mut self, id: usize, door: usize, node: Option<usize>) {
+    /// Pone a la persona al final de la cola común del servidor y la atiende
+    /// si su puerta de ruta está libre.
+    fn join_queue(&mut self, id: usize, server: usize, node: Option<usize>, at: Point) {
         let person = &mut self.people[id];
         person.queued_at = self.time;
-        person.location = Location::DoorQueue { door, node };
-        self.doors[door].queue.push_back(id);
-        self.start_service(door);
-        let door = &mut self.doors[door];
-        door.stats.max_queue = door.stats.max_queue.max(door.queue.len());
+        person.location = Location::InQueue { server, node, at };
+        self.servers[server].queue.push_back(id);
+        self.dispatch(server);
+        let server = &mut self.servers[server];
+        server.stats.max_queue = server.stats.max_queue.max(server.queue.len());
     }
 
-    fn start_service(&mut self, door_id: usize) {
-        let now = self.time;
-        let door = &mut self.doors[door_id];
-        if door.busy.is_some() {
-            return;
+    /// Puerta por la que sale la persona `id` del servidor `server`.
+    fn route_door(&self, id: usize, server: usize) -> usize {
+        match self.servers[server].kind {
+            ServerKind::Street(_) => self.servers[server].channels[0],
+            ServerKind::Node(_) => {
+                let connection = self.people[id].next_connection().expect("En cola con ruta");
+                self.connection_door[connection].expect("Solo hace cola quien sale por una puerta")
+            }
         }
-        let Some(id) = door.queue.pop_front() else {
-            return;
-        };
-        let person = &mut self.people[id];
-        let wait = now - person.queued_at;
-        person.queue_wait += wait;
-        person.waits.push(QueueWait { door: door_id, start: now, wait });
-        let Location::DoorQueue { node, .. } = person.location else {
+    }
+
+    /// Recorre la cola común en orden y atiende a cada persona cuya puerta de
+    /// ruta esté libre; quien la tiene ocupada conserva su puesto.
+    fn dispatch(&mut self, server: usize) {
+        let mut index = 0;
+        while index < self.servers[server].queue.len() {
+            let id = self.servers[server].queue[index];
+            let door = self.route_door(id, server);
+            if self.doors[door].busy.is_some() {
+                index += 1;
+                continue;
+            }
+            self.servers[server].queue.remove(index);
+            self.start_service(id, server, door);
+        }
+    }
+
+    /// Inicio de servicio: ocupa el canal `door` durante
+    /// $d / v(D) + 1 / ("flujo" dot W)$.
+    fn start_service(&mut self, id: usize, server: usize, door: usize) {
+        let now = self.time;
+        let Location::InQueue { node, at, .. } = self.people[id].location else {
             unreachable!("Solo se atiende a quien está en la cola");
         };
-        let end = now + door.service;
-        person.location = Location::Crossing { door: door_id, node, start: now, end };
-        door.busy = Some(id);
-        door.stats.wait_sum += wait;
-        door.stats.wait_max = door.stats.wait_max.max(wait);
-        door.stats.first_start.get_or_insert(now);
-        self.events.schedule(end, Event::DoorServiceEnd { door: door_id });
+        let (to, speed) = match node {
+            Some(node) => {
+                let connection = self.people[id].next_connection().expect("En cola con ruta");
+                (self.plan.connections[self.split_connection(connection).1].point, self.node_speed(node))
+            }
+            // En la calle no se anda: d = 0.
+            None => (at, self.plan.params.velocidad_libre),
+        };
+        let walk = at.distance(to) / speed;
+        let end = now + walk + self.doors[door].service;
+        let wait = now - self.people[id].queued_at;
+        let person = &mut self.people[id];
+        person.queue_wait += wait;
+        person.waits.push(QueueWait { door, start: now, wait });
+        person.location = Location::InService { door, node, from: at, to, speed, start: now, end };
+        let channel = &mut self.doors[door];
+        channel.busy = Some(id);
+        channel.stats.busy_time += end - now;
+        channel.stats.first_start.get_or_insert(now);
+        let stats = &mut self.servers[server].stats;
+        stats.served += 1;
+        stats.wait_sum += wait;
+        stats.wait_max = stats.wait_max.max(wait);
+        self.events.schedule(end, Event::ServiceEnd { door });
     }
 
-    fn door_service_end(&mut self, door_id: usize) {
+    /// Fin de servicio: la persona ha cruzado la puerta, que queda libre.
+    fn service_end(&mut self, door_id: usize) {
         let now = self.time;
         let door = &mut self.doors[door_id];
         let id = door.busy.take().expect("Puerta ocupada");
@@ -454,16 +538,19 @@ impl Building {
         door.stats.last_end = Some(now);
         match door.kind {
             DoorKind::Interior { connection } => {
-                let Location::Crossing { node: Some(from), .. } = self.people[id].location else {
-                    unreachable!("Cruce interior con nodo de origen");
+                let Location::InService { node: Some(from), .. } = self.people[id].location else {
+                    unreachable!("Servicio interior con nodo de origen");
                 };
                 let (floor, local) = self.split_node(from);
                 let (_, local_connection) = self.split_connection(connection);
                 let other = self.plan.connections[local_connection].other(local);
                 let to = floor * self.plan.nodes.len() + other;
                 self.events.schedule(now, Event::NodeArrival { person: id, from, to });
+                // La puerta es canal de las dos salas: primero la que se deja.
+                self.dispatch(from);
+                self.dispatch(to);
             }
-            DoorKind::Street(_) => {
+            DoorKind::Street(exit) => {
                 let person = &mut self.people[id];
                 person.evacuated_at = Some(now);
                 person.location = Location::Outside;
@@ -474,9 +561,10 @@ impl Building {
                 if self.evacuated == self.people.len() {
                     self.t100 = Some(now);
                 }
+                let server = self.street_servers[exit_slot(exit)].expect("Calle con servidor");
+                self.dispatch(server);
             }
         }
-        self.start_service(door_id);
     }
 }
 
@@ -610,21 +698,279 @@ largo = 2.0
         let door = &building.doors()[building.street_door(ExitKind::Main).unwrap()];
         assert_eq!(door.service, s);
         assert_eq!(door.stats.served, 20);
-        assert_eq!(door.stats.max_queue, 19);
+        assert!((door.stats.busy_time - 20.0 * s).abs() < 1e-9);
         assert!((door.stats.mean_flow().unwrap() - 1.0 / s).abs() < 1e-9);
+        // Un único canal con su cola común: llegan casi a la vez y esperan 19.
+        let street = &building.servers()[building.street_server(ExitKind::Main).unwrap()];
+        assert_eq!(street.channels, vec![building.street_door(ExitKind::Main).unwrap()]);
+        assert_eq!(street.stats.served, 20);
+        assert_eq!(street.stats.max_queue, 19);
+        assert_eq!(street.queue().len(), 0);
+        // Por el paso nadie hace cola en la sala.
+        assert_eq!(building.servers()[0].stats.served, 0);
+    }
+
+    /// Sala de 10 x 10 m entre los rellanos de las dos escaleras: puerta a la
+    /// principal en (10, 5) y a la de emergencia en (0, 5), las dos a 5 m del
+    /// centro (5, 5) y a 5 m del centro de su rellano ($R = 1$).
+    const TWO_EXITS: &str = r#"
+[[sala]]
+nombre = "Sala"
+tipo = "habitacion"
+x = 0.0
+y = 0.0
+ancho = 10.0
+fondo = 10.0
+[[sala]]
+nombre = "Escalera"
+tipo = "escalera_principal"
+x = 10.0
+y = 0.0
+ancho = 10.0
+fondo = 10.0
+[[sala]]
+nombre = "Emergencia"
+tipo = "escalera_emergencia"
+x = -10.0
+y = 0.0
+ancho = 10.0
+fondo = 10.0
+[[conexion]]
+desde = "Sala"
+hasta = "Escalera"
+tipo = "puerta"
+[[conexion]]
+desde = "Sala"
+hasta = "Emergencia"
+tipo = "puerta"
+"#;
+
+    /// Sala de 10 x 10 m con una sola puerta de 0,8 m en (10, 5) a su rellano.
+    const ROOM_DOOR_STAIR: &str = r#"
+[[sala]]
+nombre = "Sala"
+tipo = "habitacion"
+x = 0.0
+y = 0.0
+ancho = 10.0
+fondo = 10.0
+[[sala]]
+nombre = "Escalera"
+tipo = "escalera_principal"
+x = 10.0
+y = 0.0
+ancho = 10.0
+fondo = 10.0
+[[conexion]]
+desde = "Sala"
+hasta = "Escalera"
+tipo = "puerta"
+"#;
+
+    /// Personas por orden de fin de retardo (todas quedan listas en el centro).
+    fn by_reaction(building: &Building) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..building.people().len()).collect();
+        order.sort_by(|&a, &b| building.people()[a].reaction.total_cmp(&building.people()[b].reaction));
+        order
+    }
+
+    /// Inicio y fin del primer servicio de cada persona (el de su sala).
+    fn first_service(building: &Building, id: usize) -> f64 {
+        building.people()[id].waits[0].start
     }
 
     #[test]
-    fn interior_door_is_a_server_with_its_own_width() {
-        let plan = plan("retardo_media = 0.001\nancho_principal = 100.0", 10, 1, ROOM_CORRIDOR_STAIR);
-        let mut building = Building::new(plan, 3);
+    fn common_queue_serves_the_first_whose_route_door_is_free_and_keeps_the_order() {
+        // p_princ = 0,5 (a = 0, R = 1). Se busca, entre semillas fijas, una en que
+        // por orden de retardo las salidas sean principal x3 y emergencia.
+        let params = "retardo_media = 0.001\nlogistica_a = 0.0";
+        let pattern = [ExitKind::Main, ExitKind::Main, ExitKind::Main, ExitKind::Emergency];
+        let (seed, order) = (0..200)
+            .find_map(|seed| {
+                let building = Building::new(plan(params, 4, 1, TWO_EXITS), seed);
+                let order = by_reaction(&building);
+                let exits: Vec<_> = order.iter().map(|&id| building.people()[id].exit).collect();
+                (exits == pattern).then_some((seed, order))
+            })
+            .expect("Alguna semilla da ese orden");
+        let [first, second, third, last] = [order[0], order[1], order[2], order[3]];
+        let mut building = Building::new(plan(params, 4, 1, TWO_EXITS), seed);
+        let main_door = building.connection_door[0].unwrap();
+        let emergency_door = building.connection_door[1].unwrap();
+        assert_eq!(building.servers()[0].channels, vec![main_door, emergency_door]);
+
+        // Con todos listos: el primero ocupa la principal; los dos siguientes
+        // esperan su puerta ocupada y el último, cuya puerta está libre, pasa
+        // delante. La cabeza de la cola sigue siendo el segundo.
+        // Primero andan 5 m hasta la puerta, sin ocupar canal; se ponen en la cola
+        // al llegar a ella.
+        let walk = 5.0 / 1.2;
+        let ready = building.people()[last].reaction + walk;
+        building.advance_to(ready + 0.01);
+        assert_eq!(building.doors()[main_door].busy, Some(first));
+        assert_eq!(building.doors()[emergency_door].busy, Some(last));
+        assert_eq!(building.servers()[0].queue().collect::<Vec<_>>(), vec![second, third]);
+        assert!(matches!(building.people()[second].location, Location::InQueue { server: 0, node: Some(0), .. }));
+        assert!(matches!(building.people()[last].location, Location::InService { door, .. } if door == emergency_door));
+
         building.run_to_end();
-        let s = 1.0 / (1.03 * 0.6);
-        let times = sorted_exits(&building);
-        for pair in times.windows(2) {
-            assert!((pair[1] - pair[0] - s).abs() < 1e-9, "{pair:?}");
+        let start = |id| first_service(&building, id);
+        assert!(start(last) < start(second));
+        // Al liberarse la principal entra el segundo (no el tercero), y luego el tercero.
+        let s = 1.0 / (1.03 * 0.8);
+        let end_first = start(first) + s;
+        assert!((start(first) - (building.people()[first].reaction + walk)).abs() < 1e-9);
+        assert!((start(second) - end_first).abs() < 1e-9);
+        assert!((start(third) - (start(second) + s)).abs() < 1e-9);
+        // El último no esperó nada; el segundo esperó desde que llegó a la puerta
+        // hasta que acabó el primero (la caminata no cuenta como espera).
+        assert_eq!(building.people()[last].waits[0].wait, 0.0);
+        let arrived = building.people()[second].reaction + walk;
+        assert!((building.people()[second].waits[0].wait - (end_first - arrived)).abs() < 1e-9);
+        assert_eq!(building.servers()[0].stats.max_queue, 2);
+    }
+
+    #[test]
+    fn walking_to_the_door_is_apart_and_the_channel_is_only_busy_while_crossing() {
+        let mut building = Building::new(plan("retardo_media = 0.001", 3, 1, ROOM_DOOR_STAIR), 4);
+        let order = by_reaction(&building);
+        let door = building.connection_door[0].unwrap();
+        // Caminata: 5 m a 1,2 m/s (D = 0,03), sin canal. Servicio: solo el cruce.
+        let walk = 5.0 / 1.2;
+        let service = 1.0 / (1.03 * 0.8);
+        let reaction = building.people()[order[0]].reaction;
+        let start = reaction + walk;
+        let end = start + service;
+
+        // A mitad de la caminata anda hacia la puerta y no ocupa ningún canal.
+        building.advance_to(reaction + walk / 2.0);
+        assert_eq!(building.doors()[door].busy, None);
+        let location = building.people()[order[0]].location;
+        let Location::Walking { from, to, .. } = location else {
+            panic!("Andando: {location:?}");
+        };
+        assert_eq!((from, to), (Point::new(5.0, 5.0), Point::new(10.0, 5.0)));
+        assert_eq!(location.point_at(reaction + walk / 2.0), Some(Point::new(7.5, 5.0)));
+
+        // Justo antes del fin, el primero sigue ocupando el canal, ya en la
+        // puerta (está cruzándola), y el segundo espera en la cola.
+        building.advance_to(end - 1e-6);
+        assert_eq!(building.doors()[door].busy, Some(order[0]));
+        let location = building.people()[order[0]].location;
+        let Location::InService { from, to, start: s0, end: e0, .. } = location else {
+            panic!("En servicio: {location:?}");
+        };
+        assert_eq!((from, to), (Point::new(10.0, 5.0), Point::new(10.0, 5.0)));
+        assert!((s0 - start).abs() < 1e-9 && (e0 - end).abs() < 1e-9);
+        assert!(matches!(building.people()[order[1]].location, Location::InQueue { .. }));
+
+        building.run_to_end();
+        // Cada uno empieza exactamente cuando acaba el anterior.
+        for pair in order.windows(2) {
+            let (a, b) = (first_service(&building, pair[0]), first_service(&building, pair[1]));
+            assert!((b - (a + service)).abs() < 1e-9, "{a} {b}");
         }
-        assert!(building.people().iter().all(|p| p.queue_wait >= 0.0));
+        let stats = &building.doors()[door].stats;
+        assert_eq!(stats.served, 3);
+        assert!((stats.busy_time - 3.0 * service).abs() < 1e-9);
+        assert!((stats.mean_flow().unwrap() - 1.0 / service).abs() < 1e-9);
+        let room = &building.servers()[0].stats;
+        assert_eq!((room.served, room.max_queue), (3, 2));
+        assert!((room.wait_max - (2.0 * service - (building.people()[order[2]].reaction - reaction))).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_room_never_has_more_people_in_service_than_doors() {
+        let mut building = Building::new(plan("retardo_media = 5.0\nlogistica_a = 0.0", 20, 1, TWO_EXITS), 8);
+        let channels = building.servers()[0].channels.len();
+        assert_eq!(channels, 2);
+        let mut most = 0;
+        let mut time = 0.0;
+        while !building.is_finished() {
+            time += 0.05;
+            building.advance_to(time);
+            let in_service = building
+                .people()
+                .iter()
+                .filter(|p| matches!(p.location, Location::InService { node: Some(0), .. }))
+                .count();
+            assert!(in_service <= channels, "{in_service} en servicio en t = {time}");
+            most = most.max(in_service);
+            // Nadie espera con su puerta libre.
+            for id in building.servers()[0].queue() {
+                assert!(building.doors()[building.route_door(id, 0)].busy.is_some());
+            }
+        }
+        // Los dos canales llegan a atender a la vez.
+        assert_eq!(most, 2);
+        let served: usize = building.servers()[0].channels.iter().map(|&d| building.doors()[d].stats.served).sum();
+        assert_eq!(served, 20);
+    }
+
+    #[test]
+    fn leaving_through_a_passage_needs_no_channel_nor_queue() {
+        // Paso con 2 m de largo: 5 m hasta el paso + 2 m de largo + 5 m hasta el
+        // centro del rellano, todos a la vez y sin esperar.
+        let rooms = ROOM_TO_STAIR.replace("tipo = \"paso\"", "tipo = \"paso\"\nlargo = 2.0");
+        let mut building = Building::new(plan("retardo_media = 0.001\nancho_principal = 100.0", 5, 1, &rooms), 6);
+        assert!(building.servers()[0].channels.is_empty());
+        building.run_to_end();
+        for person in building.people() {
+            let arrival = person.door_arrival.unwrap() - person.reaction;
+            assert!((arrival - 12.0 / 1.2).abs() < 1e-9, "{arrival}");
+            // Su única espera es la de la calle.
+            assert_eq!(person.waits.len(), 1);
+            assert_eq!(person.waits[0].door, building.street_door(ExitKind::Main).unwrap());
+        }
+        let room = &building.servers()[0].stats;
+        assert_eq!((room.served, room.max_queue), (0, 0));
+    }
+
+    #[test]
+    fn same_seed_gives_the_same_replica_and_stats() {
+        let plan = FloorPlan::from_toml(include_str!("../../edificio.toml")).unwrap();
+        let run = |seed| {
+            let mut building = Building::new(plan.clone(), seed);
+            building.run_to_end();
+            let people: Vec<_> = building
+                .people()
+                .iter()
+                .map(|p| (p.evacuated_at, p.queue_wait, p.waits.clone()))
+                .collect();
+            let doors: Vec<_> = building.doors().iter().map(|d| (d.stats.served, d.stats.busy_time)).collect();
+            let rooms: Vec<_> = building
+                .servers()
+                .iter()
+                .map(|s| (s.stats.served, s.stats.max_queue, s.stats.wait_sum))
+                .collect();
+            (people, doors, rooms, building.t95(), building.t100())
+        };
+        let first = run(2026);
+        assert_eq!(run(2026), first);
+        assert_ne!(run(2027).4, first.4);
+    }
+
+    #[test]
+    fn example_runs_to_100_percent_with_empty_queues_and_free_doors() {
+        let plan = FloorPlan::from_toml(include_str!("../../edificio.toml")).unwrap();
+        let mut building = Building::new(plan, 2026);
+        building.run_to_end();
+        assert!(building.is_finished());
+        assert_eq!(building.evacuated(), 150);
+        let last = building.people().iter().filter_map(|p| p.evacuated_at).fold(0.0, f64::max);
+        assert_eq!(building.t100(), Some(last));
+        assert!(building.servers().iter().all(|s| s.queue().len() == 0));
+        assert!(building.doors().iter().all(|d| d.busy.is_none()));
+        // Cada servicio de sala acaba en una puerta: los atendidos coinciden.
+        let started: usize = building.servers().iter().map(|s| s.stats.served).sum();
+        let finished: usize = building.doors().iter().map(|d| d.stats.served).sum();
+        assert_eq!(started, finished);
+        let street: usize = [ExitKind::Main, ExitKind::Emergency]
+            .iter()
+            .filter_map(|&exit| building.street_door(exit))
+            .map(|door| building.doors()[door].stats.served)
+            .sum();
+        assert_eq!(street, 150);
     }
 
     #[test]
@@ -660,14 +1006,23 @@ largo = 2.0
         let mut building = Building::new(plan("", 1, 1, ROOM_CORRIDOR_STAIR), 5);
         let reaction = building.people()[0].reaction;
         building.advance_to(reaction + 1.0);
+        // Sola en la sala: anda del centro a la puerta sin canal.
         let Location::Walking { node, from, to, start, end } = building.people()[0].location else {
-            panic!("Debe estar andando");
+            panic!("Debe estar andando hacia la puerta");
         };
         assert_eq!(node, 0);
         assert_eq!((from, to), (Point::new(5.0, 5.0), Point::new(10.0, 5.0)));
-        assert!((start - reaction).abs() < 1e-12);
-        assert!((end - (reaction + 5.0 / 1.2)).abs() < 1e-9);
-        // Tras la puerta anda por el pasillo de un punto de conexión al otro.
+        assert!((start - reaction).abs() < 1e-12 && (end - (reaction + 5.0 / 1.2)).abs() < 1e-9);
+        // Ante la puerta, su servicio dura solo el cruce.
+        building.advance_to(end + 0.1);
+        let Location::InService { node, from, to, start, end, .. } = building.people()[0].location else {
+            panic!("Debe estar en servicio");
+        };
+        assert_eq!(node, Some(0));
+        assert_eq!((from, to), (Point::new(10.0, 5.0), Point::new(10.0, 5.0)));
+        assert!((start - (reaction + 5.0 / 1.2)).abs() < 1e-9);
+        assert!((end - (start + 1.0 / (1.03 * 0.6))).abs() < 1e-9);
+        // Tras la puerta anda sin canal por el pasillo hasta el paso.
         building.advance_to(reaction + 5.0 / 1.2 + 1.0 / (1.03 * 0.6) + 1.0);
         let Location::Walking { node, from, to, .. } = building.people()[0].location else {
             panic!("Debe estar andando por el pasillo");

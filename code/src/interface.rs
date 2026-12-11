@@ -10,7 +10,8 @@
 //! quienes bajan por ellas y las puertas a la calle; se gira arrastrando el
 //! ratón. Al hacer clic en una planta (o pulsar su número) la cámara se anima
 //! (`camera`) hasta verla desde arriba y se dibuja su plano (`floor_graph`): las
-//! salas con sus rectángulos reales, pegadas, con las puertas en amarillo. ESC o
+//! salas con sus rectángulos reales, pegadas, con las puertas en amarillo, la
+//! cola común dentro de cada sala y en blanco quien está en servicio. ESC o
 //! «Volver al edificio» deshacen la animación. En las dos vistas, `hover`
 //! muestra la ficha de la persona, sala, puerta, escalera o planta bajo el
 //! puntero. El botón «Ayudas» (o la tecla H) despliega bajo cada tiempo de la
@@ -26,7 +27,9 @@
 //! `draw_header` indica el instante, el estado de la reproducción y los
 //! recuentos; `draw_controls` y `draw_timeline` (con la marca de $T_95$)
 //! permiten navegar; `draw_outside` reúne a los evacuados y `draw_results`
-//! presenta las métricas de la réplica.
+//! presenta las métricas de la réplica: las puertas a la calle y las escaleras,
+//! y en una segunda columna las salas con mayor cola común y las puertas
+//! interiores más usadas.
 
 mod building3d;
 mod camera;
@@ -50,6 +53,8 @@ use std::collections::HashMap;
 const OUTLINE: Color = Color::new(0.36, 0.38, 0.40, 1.0);
 const MUTED: Color = Color::new(0.60, 0.62, 0.64, 1.0);
 const ACCENT: Color = Color::new(1.0, 0.84, 0.15, 1.0);
+/// Personas que aún reaccionan (mismo ocre que en la vista 3D).
+const REACTING: Color = Color::new(0.62, 0.52, 0.10, 1.0);
 const SPEEDS: [f32; 4] = [0.5, 1.0, 2.0, 4.0];
 /// Giro inicial de la vista isométrica (rad).
 const START_YAW: f32 = 0.38;
@@ -523,6 +528,49 @@ fn draw_results(result: &SimulationResult, csv_status: &str, rerun: bool) -> boo
         );
     }
 
+    // Puertas interiores (canales) más usadas, debajo de las escaleras.
+    y += 44.0;
+    draw_text("Puertas interiores más usadas", 48.0, y, 23.0, ACCENT);
+    for door in result.busiest_doors(6) {
+        y += 26.0;
+        draw_text(
+            format!(
+                "{} · {} personas · ocupada {:.1} s · flujo {} pers/s",
+                door.name,
+                door.served,
+                door.busy_time,
+                show(door.mean_flow)
+            ),
+            48.0,
+            y,
+            20.0,
+            WHITE,
+        );
+    }
+
+    // Columna derecha, junto al resumen: las salas con mayor cola común.
+    let x = 600.0;
+    let mut y = 110.0;
+    draw_text(format!("Salas con mayor cola común (de {} con puertas)", result.rooms.len()), x, y, 23.0, ACCENT);
+    for room in result.longest_queues(8) {
+        y += 26.0;
+        draw_text(
+            format!(
+                "{} · {} {} · cola máx. {} · espera media {} s, máx. {:.2} s",
+                room.name,
+                room.channels,
+                if room.channels == 1 { "canal" } else { "canales" },
+                room.max_queue,
+                show(room.mean_wait),
+                room.max_wait
+            ),
+            x,
+            y,
+            17.0,
+            WHITE,
+        );
+    }
+
     if rerun {
         draw_text(
             "Réplica recalculada con los valores del menú de ajustes; el CSV es el de la ejecución inicial.",
@@ -551,7 +599,7 @@ fn draw_header(frame: &SimulationFrame, total_time: u64, playback: &Playback, t9
             "Losas: plantas (clic o 0-9 para abrir) · escaleras exteriores · amarillo: personas · arrastrar: girar"
         }
         View::Floor(_) => {
-            "Plano · amarillo: puertas (número: cola) · punteado: paso abierto · ESC: volver · ARRIBA/ABAJO: planta"
+            "Plano · cola común en cada sala (amarillo; ocre: reaccionan) · blanco: en servicio y canal ocupado · punteado: paso · ESC: volver"
         }
     };
     draw_text(legend, 48.0, 80.0, 18.0, MUTED);
@@ -627,8 +675,12 @@ fn grid_cells(count: usize, area: Rect, max_spacing: f32) -> (Vec<Vec2>, f32) {
 }
 
 fn draw_person(center: Vec2, size: f32, person_id: u32, hits: &mut Hits) {
+    draw_person_colored(center, size, ACCENT, person_id, hits);
+}
+
+fn draw_person_colored(center: Vec2, size: f32, color: Color, person_id: u32, hits: &mut Hits) {
     let square = Rect::new(center.x - size / 2.0, center.y - size / 2.0, size, size);
-    draw_rectangle(square.x, square.y, square.w, square.h, ACCENT);
+    draw_rectangle(square.x, square.y, square.w, square.h, color);
     let reach = size.max(6.0);
     hits.push_rect(
         Rect::new(center.x - reach / 2.0, center.y - reach / 2.0, reach, reach),

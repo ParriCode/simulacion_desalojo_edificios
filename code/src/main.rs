@@ -10,7 +10,8 @@
 //! `main` ejecuta las réplicas: la réplica $i$ usa la semilla base más $i$; la
 //! semilla base es la de `edificio.toml` o una al azar, y siempre se muestra
 //! para poder repetir la ejecución. Cada réplica sigue hasta que salen todas
-//! las personas y anota $T_95$. Imprime el resumen por réplica y la media,
+//! las personas y anota $T_95$. Imprime el resumen por réplica (con las tres
+//! salas de mayor cola común) y la media,
 //! escribe `resultados.csv` y, salvo con `--sin-interfaz`, abre la ventana de
 //! Macroquad con la reproducción de la réplica 0.
 
@@ -78,6 +79,12 @@ fn print_result(replica: usize, result: &SimulationResult) {
             show(exit.mean_flow)
         );
     }
+    let queues: Vec<String> = result
+        .longest_queues(3)
+        .iter()
+        .map(|room| format!("{} {} (espera máx. {:.2} s)", room.name, room.max_queue, room.max_wait))
+        .collect();
+    println!("  Mayores colas comunes de sala: {}", queues.join(", "));
     for stair in &result.stairs {
         println!(
             "  Escalera {}: {} personas bajan, una cada {} s",

@@ -10,7 +10,7 @@
 //! `stair_height` da la altura de quien baja según sus instantes de inicio y fin
 //! y `Shaft::point` su posición en el zigzag. `people_positions` coloca a cada
 //! persona del fotograma: en una cuadrícula sobre la losa de su planta, en la
-//! escalera o en la cola de la puerta a la calle.
+//! escalera o, por orden, en la cola común de la puerta a la calle.
 //!
 //! `draw_scene` dibuja con la cámara 3D y `draw_overlay` añade, ya en 2D, las
 //! etiquetas de planta, las zonas para el puntero y los cuadriláteros que
@@ -21,7 +21,7 @@ use super::hover::{Hits, Target};
 use super::{ACCENT, MUTED, OUTLINE, Scene, centered_text, progress};
 use crate::model::config::FloorPlan;
 use crate::model::entitys::{ExitKind, Location};
-use crate::model::resources::DoorKind;
+use crate::model::resources::{DoorKind, ServerKind};
 use macroquad::prelude::*;
 
 /// Lado del hueco de escalera (m).
@@ -231,8 +231,8 @@ pub fn person_floor(scene: &Scene, location: &Location) -> Option<usize> {
     let n = scene.building.plan().nodes.len();
     match *location {
         Location::Reacting { node }
-        | Location::DoorQueue { node: Some(node), .. }
-        | Location::Crossing { node: Some(node), .. }
+        | Location::InQueue { node: Some(node), .. }
+        | Location::InService { node: Some(node), .. }
         | Location::Walking { node, .. } => Some(node / n),
         _ => None,
     }
@@ -242,7 +242,6 @@ pub fn person_floor(scene: &Scene, location: &Location) -> Option<usize> {
 pub fn people_positions(scene: &Scene, geometry: &Geometry) -> Vec<Placed> {
     let mut per_floor: Vec<Vec<(u32, bool)>> = vec![Vec::new(); geometry.floors];
     let mut placed = Vec::new();
-    let mut street_queue = [0usize; 2];
     for person in &scene.frame.people {
         if let Some(floor) = person_floor(scene, &person.location) {
             let reacting = matches!(person.location, Location::Reacting { .. });
@@ -257,22 +256,17 @@ pub fn people_positions(scene: &Scene, geometry: &Geometry) -> Vec<Placed> {
                 let flat = shaft.outward * spread * 0.7;
                 shaft.point(height, geometry.storey) + vec3(flat.x, PERSON / 2.0, flat.y)
             }
-            Location::DoorQueue { door, node: None } | Location::Crossing { door, node: None, .. } => {
+            Location::InQueue { server, node: None, .. } => {
+                let ServerKind::Street(exit) = scene.building.servers()[server].kind else { continue };
+                let Some(shaft) = geometry.shaft(exit) else { continue };
+                // Puesto en la cola común de la calle (0 es quien cruza la puerta).
+                let rank = scene.frame.queues[server].iter().position(|&id| id == person.id).unwrap_or(0) + 1;
+                street_cell(shaft, rank)
+            }
+            Location::InService { door, node: None, .. } => {
                 let DoorKind::Street(exit) = scene.building.doors()[door].kind else { continue };
                 let Some(shaft) = geometry.shaft(exit) else { continue };
-                let slot = &mut street_queue[(exit == ExitKind::Emergency) as usize];
-                let rank = if matches!(person.location, Location::Crossing { .. }) {
-                    0
-                } else {
-                    *slot += 1;
-                    *slot
-                };
-                let column = rank % 6;
-                let row = rank / 6;
-                let flat = shaft.center
-                    + shaft.outward * (SHAFT / 2.0 + 0.4 + 0.8 * column as f32)
-                    + shaft.lateral * (0.8 * row as f32);
-                vec3(flat.x, PERSON / 2.0, flat.y)
+                street_cell(shaft, 0)
             }
             _ => continue,
         };
@@ -292,6 +286,15 @@ pub fn people_positions(scene: &Scene, geometry: &Geometry) -> Vec<Placed> {
         }
     }
     placed
+}
+
+/// Posición del puesto `rank` de la cola de la calle, en filas de seis hacia fuera.
+fn street_cell(shaft: &Shaft, rank: usize) -> Vec3 {
+    let (column, row) = (rank % 6, rank / 6);
+    let flat = shaft.center
+        + shaft.outward * (SHAFT / 2.0 + 0.4 + 0.8 * column as f32)
+        + shaft.lateral * (0.8 * row as f32);
+    vec3(flat.x, PERSON / 2.0, flat.y)
 }
 
 /// Visibilidad de cada planta: con una planta abierta se desvanecen las de encima.
@@ -446,11 +449,9 @@ pub fn draw_overlay(
         if let Some(door) = scene.building.street_door(shaft.exit) {
             hits.push_circle(door_point, 10.0, Target::Door(door));
             let queued = scene
-                .frame
-                .people
-                .iter()
-                .filter(|p| matches!(p.location, Location::DoorQueue { door: d, .. } if d == door))
-                .count();
+                .building
+                .street_server(shaft.exit)
+                .map_or(0, |server| scene.frame.queues[server].len());
             centered_text(
                 &format!("Calle · {} · cola {queued}", shaft.exit.label()),
                 door_point.x,

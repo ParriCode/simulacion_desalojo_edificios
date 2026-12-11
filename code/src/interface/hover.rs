@@ -30,8 +30,9 @@ use crate::model::config::{ConnectionKind, FloorPlan, Leg, Parameters};
 use crate::model::entitys::{ExitKind, Location, Person};
 use crate::model::resources::{DoorKind, StairStats};
 use crate::model::system::Building;
-use crate::simulation::PersonState;
+use crate::simulation::{PersonState, SimulationFrame};
 use macroquad::prelude::*;
+use std::collections::HashSet;
 
 /// Elemento que puede estar bajo el puntero.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -142,6 +143,29 @@ fn short(value: f64) -> String {
 /// Cálculo del tiempo de salida de una puerta.
 pub fn service_help(flow: f64, width: f64, service: f64) -> String {
     format!("s = 1/(flujo*W) = 1/({}*{}) = {} s", num(flow, 2), num(width, 2), num(service, 2))
+}
+
+/// Cálculo del servicio de la puerta a la calle: no se anda (d = 0).
+pub fn street_service_help(flow: f64, width: f64, total: f64) -> String {
+    format!(
+        "t = 1/({}*W) = 1/({}*{}) = {} s (en la calle d = 0)",
+        num(flow, 2),
+        num(flow, 2),
+        num(width, 2),
+        num(total, 2)
+    )
+}
+
+/// Puertas cuyo canal está ocupado en el fotograma.
+pub fn busy_doors(frame: &SimulationFrame) -> HashSet<usize> {
+    frame
+        .people
+        .iter()
+        .filter_map(|person| match person.location {
+            Location::InService { door, .. } => Some(door),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Cálculo del retardo: Gamma de forma k y escala media/k.
@@ -293,14 +317,18 @@ pub fn door_name(building: &Building, door: usize) -> String {
     }
 }
 
-/// Siguiente conexión que tomará la persona según el progreso de su ruta.
+/// Siguiente conexión que tomará la persona según el progreso de su ruta y,
+/// si espera o está en servicio, en qué cola común o canal.
 pub fn next_door_text(plan: &FloorPlan, person: &Person, state: &PersonState) -> String {
     let exit = person.exit.label().to_lowercase();
     match state.location {
         Location::Outside => return "ninguna: ya ha salido".to_owned(),
         Location::Stairs { .. } => return format!("puerta a la calle ({exit})"),
-        Location::DoorQueue { node: None, .. } | Location::Crossing { node: None, .. } => {
-            return "ninguna: es la última puerta".to_owned();
+        Location::InQueue { node: None, .. } => {
+            return format!("puerta a la calle ({exit}) · En cola de la calle");
+        }
+        Location::InService { node: None, .. } => {
+            return format!("puerta a la calle ({exit}) · cruzándola (canal ocupado)");
         }
         _ => {}
     }
@@ -310,9 +338,14 @@ pub fn next_door_text(plan: &FloorPlan, person: &Person, state: &PersonState) ->
     for &connection in person.route.iter().take(state.next_step) {
         node = plan.connections[connection % m].other(node);
     }
-    match person.route.get(state.next_step) {
+    let text = match person.route.get(state.next_step) {
         Some(&connection) => connection_text(plan, connection % m, node),
         None => format!("bajar por la escalera {exit}"),
+    };
+    match state.location {
+        Location::InQueue { .. } => format!("{text} · En cola de «{}»", plan.nodes[node].name),
+        Location::InService { .. } => format!("{text} · en servicio (canal ocupado)"),
+        _ => text,
     }
 }
 
@@ -321,13 +354,13 @@ pub fn current_floor(building: &Building, location: &Location, time: f64) -> Str
     let n = building.plan().nodes.len();
     match *location {
         Location::Reacting { node }
-        | Location::DoorQueue { node: Some(node), .. }
-        | Location::Crossing { node: Some(node), .. }
+        | Location::InQueue { node: Some(node), .. }
+        | Location::InService { node: Some(node), .. }
         | Location::Walking { node, .. } => (node / n).to_string(),
         Location::Stairs { floor, start, end, .. } => {
             format!("{} (en la escalera)", num(stair_height(floor, start, end, time, 1.0) as f64, 1))
         }
-        Location::DoorQueue { node: None, .. } | Location::Crossing { node: None, .. } => {
+        Location::InQueue { node: None, .. } | Location::InService { node: None, .. } => {
             "0 (ante la puerta a la calle)".to_owned()
         }
         Location::Outside => "fuera".to_owned(),
@@ -363,6 +396,25 @@ pub fn person_card(scene: &Scene, id: u32) -> Option<Card> {
             p_main_help(params, person.d_main, person.d_emergency, person.p_main),
         ),
         Line::plain(format!("Siguiente puerta: {}", next_door_text(plan, person, state))),
+    ];
+    if let Location::InService { door, node, start, end, .. } = state.location {
+        let width = building.doors()[door].width;
+        // Andar hasta la puerta es un tramo aparte: el servicio es solo el cruce.
+        let help = match node {
+            Some(_) => service_help(params.flujo_puerta, width, end - start),
+            None => street_service_help(params.flujo_puerta, width, end - start),
+        };
+        lines.push(Line::timed(
+            format!(
+                "En servicio: t = {} s (canal ocupado de {} a {} s)",
+                num(end - start, 2),
+                num(start, 2),
+                num(end, 2)
+            ),
+            help,
+        ));
+    }
+    lines.extend([
         Line::timed(
             format!("Espera acumulada en colas: {} s", num(state.queue_wait, 2)),
             wait_help(&done, current, state.queue_wait),
@@ -375,7 +427,7 @@ pub fn person_card(scene: &Scene, id: u32) -> Option<Card> {
             ),
             stair_help(person.floor, plan.stair_length_per_floor(), person.stair_speed, person.stair_time),
         ),
-    ];
+    ]);
     if let Some(exit_time) = person.evacuated_at.filter(|&t| t <= time) {
         let arrival = person.door_arrival.unwrap_or(exit_time);
         let wait = person.waits.last().map_or(0.0, |w| w.wait);
@@ -407,7 +459,8 @@ fn service_line(prefix: &str, width: f64, service: f64, flow: f64) -> Line {
     )
 }
 
-/// Ficha de una sala (nodo global): sus puertas, cada una un canal de salida.
+/// Ficha de una sala (nodo global): servidor con su cola común y sus puertas,
+/// cada una un canal de salida.
 pub fn room_card(scene: &Scene, node: usize) -> Option<Card> {
     let building = scene.building;
     let plan = building.plan();
@@ -433,12 +486,23 @@ pub fn room_card(scene: &Scene, node: usize) -> Option<Card> {
     ))];
     if doors.is_empty() {
         lines.push(Line::plain("Sin puertas: solo pasos abiertos"));
+    } else {
+        // Cola común y canales ocupados en el fotograma.
+        let queued = scene.frame.queues.get(node).map_or(0, Vec::len);
+        let busy = busy_doors(scene.frame);
+        let channels = &building.servers()[node].channels;
+        let occupied = channels.iter().filter(|door| busy.contains(door)).count();
+        lines.push(Line::plain(format!(
+            "Cola común: {queued} personas · canales ocupados {occupied}/{}",
+            channels.len()
+        )));
     }
     lines.extend(doors);
     Some(Card { title: template.name.to_uppercase(), lines, ..Card::default() })
 }
 
-/// Ficha de una puerta: interior (ancho y tiempo de salida) o a la calle (además, cola y huidos).
+/// Ficha de una puerta: interior (ancho y tiempo de salida) o a la calle
+/// (además, su cola común y los huidos).
 pub fn door_card(scene: &Scene, door: usize) -> Option<Card> {
     let building = scene.building;
     let data = building.doors().get(door)?;
@@ -453,12 +517,10 @@ pub fn door_card(scene: &Scene, door: usize) -> Option<Card> {
     let (title, table) = match data.kind {
         DoorKind::Interior { .. } => (format!("PUERTA {}", door_name(building, door)), Vec::new()),
         DoorKind::Street(exit) => {
-            let queued = scene
-                .frame
-                .people
-                .iter()
-                .filter(|p| matches!(p.location, Location::DoorQueue { door: d, .. } if d == door))
-                .count();
+            let queued = building
+                .street_server(exit)
+                .and_then(|server| scene.frame.queues.get(server))
+                .map_or(0, Vec::len);
             let served = scene.frame.door_served.get(door).copied().unwrap_or(0);
             (
                 format!("PUERTA A LA CALLE · {}", exit.label().to_uppercase()),
@@ -764,30 +826,30 @@ mod tests {
         assert_eq!(card.lines[1].help.as_deref(), Some("s = 1/(flujo*W) = 1/(1,03*1,00) = 0,97 s"));
         assert!(card.table.is_empty() && card.corner.is_none());
 
-        // Sala de reuniones (planta 2): sus dos puertas con W y s.
+        // Sala de reuniones (planta 2): su cola común y sus dos puertas con W y s.
         let room = plan.nodes.iter().position(|n| n.name == "Sala de reuniones").unwrap();
-        let card = room_card(&scene, 2 * plan.nodes.len() + room).unwrap();
+        let node = 2 * plan.nodes.len() + room;
+        let card = room_card(&scene, node).unwrap();
         assert_eq!(card.title, "SALA DE REUNIONES");
+        let busy = busy_doors(frame);
+        let occupied = building.servers()[node].channels.iter().filter(|d| busy.contains(d)).count();
         assert_eq!(
             texts(&card),
             vec![
-                "Habitación · planta 2 · 2 puertas (canales)",
-                "Puerta a «Pasillo»: W = 0,80 m · s = 1,21 s",
-                "Puerta a «Despacho 6»: W = 0,80 m · s = 1,21 s",
+                "Habitación · planta 2 · 2 puertas (canales)".to_owned(),
+                format!("Cola común: {} personas · canales ocupados {occupied}/2", frame.queues[node].len()),
+                "Puerta a «Pasillo»: W = 0,80 m · s = 1,21 s".to_owned(),
+                "Puerta a «Despacho 6»: W = 0,80 m · s = 1,21 s".to_owned(),
             ]
         );
-        assert_eq!(card.lines[1].help.as_deref(), Some("s = 1/(flujo*W) = 1/(1,03*0,80) = 1,21 s"));
+        assert_eq!(card.lines[2].help.as_deref(), Some("s = 1/(flujo*W) = 1/(1,03*0,80) = 1,21 s"));
 
         // Puerta a la calle: W, s y la tabla cola / huidos del fotograma.
         let street = building.street_door(ExitKind::Main).unwrap();
         let card = door_card(&scene, street).unwrap();
         assert_eq!(card.title, "PUERTA A LA CALLE · PRINCIPAL");
         assert_eq!(texts(&card), vec!["Ancho W = 0,80 m", "Tiempo de salida s = 1,21 s"]);
-        let queued = frame
-            .people
-            .iter()
-            .filter(|p| matches!(p.location, Location::DoorQueue { door, .. } if door == street))
-            .count();
+        let queued = frame.queues[building.street_server(ExitKind::Main).unwrap()].len();
         assert_eq!(
             card.table,
             vec![("cola".to_owned(), queued.to_string()), ("huidos".to_owned(), frame.door_served[street].to_string())]
@@ -832,6 +894,66 @@ mod tests {
         assert!(next_door_text(plan, person, &state).starts_with("bajar por la escalera"));
         state.location = Location::Outside;
         assert_eq!(next_door_text(plan, person, &state), "ninguna: ya ha salido");
+    }
+
+    #[test]
+    fn cards_show_the_common_queue_and_the_service_time_with_its_numbers() {
+        // Sala de 10 x 10 m con una puerta de 0,8 m a 5 m del centro: andan 5/1,2 =
+        // 4,17 s hasta ella; en t = 5 s el primero la cruza (1/(1,03*0,8) = 1,21 s)
+        // y los otros dos esperan en la cola común de la sala.
+        let rooms = r#"
+[[sala]]
+nombre = "Sala"
+tipo = "habitacion"
+x = 0.0
+y = 0.0
+ancho = 10.0
+fondo = 10.0
+[[sala]]
+nombre = "Escalera"
+tipo = "escalera_principal"
+x = 10.0
+y = 0.0
+ancho = 10.0
+fondo = 10.0
+[[conexion]]
+desde = "Sala"
+hasta = "Escalera"
+tipo = "puerta"
+"#;
+        let mut simulation = Simulation::new(Building::new(plan("retardo_media = 0.001", 3, 1, rooms), 4));
+        simulation.run();
+        let building = simulation.building();
+        let doors = interior_doors(building);
+        let frame = &simulation.frames()[5];
+        let scene = Scene { building, frame, time: 5.0, interior_doors: &doors };
+        let serving = frame.people.iter().find(|p| matches!(p.location, Location::InService { .. })).unwrap();
+        let queued: Vec<u32> = frame.queues[0].clone();
+        assert_eq!(queued.len(), 2);
+        assert_eq!(busy_doors(frame), HashSet::from([0]));
+
+        // Persona en servicio: su tiempo con la fórmula y los números.
+        let card = person_card(&scene, serving.id).unwrap();
+        let line = card.lines.iter().find(|l| l.text.starts_with("En servicio: ")).unwrap();
+        assert!(line.text.starts_with("En servicio: t = 1,21 s (canal ocupado de 4,17 a 5,38 s)"), "{}", line.text);
+        assert_eq!(
+            line.help.as_deref(),
+            Some("s = 1/(flujo*W) = 1/(1,03*0,80) = 1,21 s")
+        );
+        assert!(texts(&card).contains(&"Siguiente puerta: puerta «Sala» -> «Escalera» · en servicio (canal ocupado)"));
+
+        // Persona en la cola común: «En cola de «Sala»» y su espera en curso.
+        let head = &building.people()[queued[0] as usize];
+        let card = person_card(&scene, head.id).unwrap();
+        assert!(texts(&card).contains(&"Siguiente puerta: puerta «Sala» -> «Escalera» · En cola de «Sala»"));
+        assert!(card.lines.iter().all(|l| !l.text.starts_with("En servicio")));
+        let wait = card.lines.iter().find(|l| l.text.starts_with("Espera acumulada")).unwrap();
+        assert!(wait.help.as_ref().unwrap().contains("(cola actual)"));
+
+        // Sala: cola común y canales ocupados.
+        let card = room_card(&scene, 0).unwrap();
+        assert_eq!(texts(&card)[1], "Cola común: 2 personas · canales ocupados 1/1");
+        assert_eq!(street_service_help(1.03, 0.8, 1.0 / (1.03 * 0.8)), "t = 1/(1,03*W) = 1/(1,03*0,80) = 1,21 s (en la calle d = 0)");
     }
 
     #[test]

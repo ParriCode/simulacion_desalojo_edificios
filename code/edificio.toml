@@ -9,9 +9,13 @@
 #               el punto por el que se entra; en un rellano, hasta su centro.
 # [[conexion]]  une dos salas que comparten pared (tramo común de largo > 0); su
 #               punto es el centro de ese tramo de pared.
-#               puerta: canal de la sala con s = 1 / (flujo_puerta · W);
-#                       W = ancho (opcional, por defecto ancho_resto).
-#               paso:   abertura sin capacidad; `largo` (opcional, m, por defecto
+#               Cada sala es un servidor con una cola común (quienes están en
+#               ella listos para salir) y un canal por puerta.
+#               puerta: canal de la sala que se deja (en los dos sentidos);
+#                       servicio = d / v(D) + 1 / (flujo_puerta · W), recorrer la
+#                       sala hasta la puerta y cruzarla; W = ancho (opcional,
+#                       por defecto ancho_resto).
+#               paso:   no es canal: sin cola; `largo` (opcional, m, por defecto
 #                       0) es una longitud extra que se anda al cruzarla.
 
 [edificio]
