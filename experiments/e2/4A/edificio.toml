@@ -1,0 +1,149 @@
+# NIST TN 1839, escalera 4A: edificio de un solo uso de escalera (supuestos en README.md).
+# Planta 0 = planta de salida; las 20 plantas siguientes están ocupadas (257 personas).
+# Retardo: media de la Weibull de la tabla 18 (forma 1.1742, escala 155.89) = 147.49 s, k = 2,3.
+[edificio]
+plantas = 21
+personas_por_planta = [0, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 12, 12, 12]
+semilla = 2026
+replicas = 40
+
+[escalera]
+altura_planta = 3.60   # 20 pasos por planta x 0,18 m
+contrahuella = 0.18
+huella = 0.28
+ancho = 1.12
+
+[parametros]
+retardo_media = 147.49
+retardo_k = 2.3
+probabilidad_principal = 1.0
+ancho_principal = 0.91
+ancho_emergencia = 0.91
+ancho_resto = 0.8
+
+[[sala]]
+nombre = "Escalera principal"
+tipo = "escalera_principal"
+x = 0.0
+y = 5.0
+ancho = 4.0
+fondo = 4.0
+
+[[sala]]
+nombre = "Escalera de emergencia"
+tipo = "escalera_emergencia"
+x = 28.0
+y = 5.0
+ancho = 4.0
+fondo = 4.0
+
+[[sala]]
+nombre = "Pasillo"
+tipo = "pasillo"
+x = 4.0
+y = 6.0
+ancho = 24.0
+fondo = 2.0
+
+[[sala]]
+nombre = "Despacho 1"
+tipo = "habitacion"
+x = 4.0
+y = 0.0
+ancho = 6.0
+fondo = 6.0
+
+[[sala]]
+nombre = "Despacho 2"
+tipo = "habitacion"
+x = 10.0
+y = 0.0
+ancho = 6.0
+fondo = 6.0
+
+[[sala]]
+nombre = "Despacho 3"
+tipo = "habitacion"
+x = 16.0
+y = 0.0
+ancho = 6.0
+fondo = 6.0
+
+[[sala]]
+nombre = "Despacho 4"
+tipo = "habitacion"
+x = 22.0
+y = 0.0
+ancho = 6.0
+fondo = 6.0
+
+[[sala]]
+nombre = "Despacho 5"
+tipo = "habitacion"
+x = 4.0
+y = 8.0
+ancho = 8.0
+fondo = 6.0
+
+[[sala]]
+nombre = "Despacho 6"
+tipo = "habitacion"
+x = 12.0
+y = 8.0
+ancho = 8.0
+fondo = 6.0
+
+[[sala]]
+nombre = "Despacho 7"
+tipo = "habitacion"
+x = 20.0
+y = 8.0
+ancho = 8.0
+fondo = 6.0
+
+[[conexion]]
+desde = "Pasillo"
+hasta = "Escalera principal"
+tipo = "puerta"
+ancho = 1.12
+
+[[conexion]]
+desde = "Pasillo"
+hasta = "Escalera de emergencia"
+tipo = "puerta"
+ancho = 1.12
+
+[[conexion]]
+desde = "Despacho 1"
+hasta = "Pasillo"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Despacho 2"
+hasta = "Pasillo"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Despacho 3"
+hasta = "Pasillo"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Despacho 4"
+hasta = "Pasillo"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Despacho 5"
+hasta = "Pasillo"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Despacho 6"
+hasta = "Pasillo"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Despacho 7"
+hasta = "Pasillo"
+tipo = "puerta"

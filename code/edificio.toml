@@ -1,0 +1,199 @@
+# Edificio de ejemplo: oficina de 5 plantas iguales (planta tipo de 32 x 14 m).
+#
+# Unidades: metros y segundos. La planta 0 es la baja; las escaleras principal y
+# de emergencia llevan desde cada planta a su puerta a la calle (planta baja).
+#
+# [[sala]]      nodo del grafo: rectángulo x, y, ancho, fondo (área A = ancho · fondo).
+#               tipo: habitacion | pasillo | escalera_principal | escalera_emergencia
+#               Dentro de una sala se anda en línea recta desde su centro o desde
+#               el punto por el que se entra; en un rellano, hasta su centro.
+# [[conexion]]  une dos salas que comparten pared (tramo común de largo > 0); su
+#               punto es el centro de ese tramo de pared.
+#               Cada sala es un servidor con una cola común (quienes están en
+#               ella listos para salir) y un canal por puerta.
+#               puerta: canal de la sala que se deja (en los dos sentidos);
+#                       servicio = s = 1 / (flujo_puerta · W) (o `tiempo_cruce`
+#                       si se fija); W = ancho (opcional, por defecto
+#                       ancho_resto). Andar hasta la puerta, a v(D), no ocupa
+#                       el canal: la persona entra en la cola al llegar a ella.
+#               paso:   no es canal: sin cola; `largo` (opcional, m, por defecto
+#                       0) es una longitud extra que se anda al cruzarla.
+
+[edificio]
+plantas = 5               # N_f
+personas_por_planta = 30  # N_p: un entero (igual en cada planta) o una lista
+                          # con una cifra por planta, p. ej. [78, 151, 87, 13]
+semilla = 2026            # réplica i usa semilla + i
+replicas = 40             # por configuración (por defecto 40)
+
+# Escalera (D1, D9): todo opcional. `pais` da el perfil estándar (por ahora solo
+# España: contrahuella máxima 0,175 m, huella 0,28 m, ancho 1 m y 3,5 m entre
+# plantas); el resto lo sustituye. ℓ = n·sqrt((h_p/n)² + H²) + π·w con
+# n = ceil(h_p / c): con el perfil español, ℓ ≈ 9,75 m por planta.
+[escalera]
+pais = "España"
+# altura_planta = 3.5   # h_p (m)
+# contrahuella = 0.175  # c (m)
+# huella = 0.28         # H (m)
+# ancho = 1.0           # w (m)
+
+# Todos los parámetros son opcionales; estos son los valores del documento.
+[parametros]
+retardo_media = 101.0        # D5
+retardo_k = 2.3              # D5
+logistica_a = 1.18           # D10
+logistica_b = 2.45           # D10
+velocidad_libre = 1.2        # D8
+velocidad_densidad = 1.4     # D8
+coeficiente_densidad = 0.266 # D8
+umbral_densidad = 0.54       # D8
+velocidad_minima = 0.1       # tope inferior de la recta de D8
+escalera_media = 0.51        # D9 (media armónica 0,44 m/s)
+escalera_desviacion = 0.18   # D9
+escalera_min = 0.07          # D9
+escalera_max = 1.7           # D9
+flujo_puerta = 1.03          # D12
+ancho_principal = 0.8        # D1
+ancho_emergencia = 0.8       # D1
+ancho_resto = 0.8            # D1
+# probabilidad_principal = 1.0  # p_princ fijo en [0, 1]; sin él, la logística (D10)
+# tiempo_cruce = 0.93           # s: cruce fijo de toda puerta; sin él, 1/(flujo·W) (D12)
+
+# --- Escaleras (rellanos) ---
+[[sala]]
+nombre = "Escalera principal"
+tipo = "escalera_principal"
+x = 0.0
+y = 5.0
+ancho = 4.0
+fondo = 4.0
+
+[[sala]]
+nombre = "Escalera de emergencia"
+tipo = "escalera_emergencia"
+x = 28.0
+y = 5.0
+ancho = 4.0
+fondo = 4.0
+
+# --- Pasillo: un único nodo de 24 x 2 m ---
+[[sala]]
+nombre = "Pasillo"
+tipo = "pasillo"
+x = 4.0
+y = 6.0
+ancho = 24.0
+fondo = 2.0
+
+# --- Despachos del lado norte, pegados al pasillo ---
+[[sala]]
+nombre = "Despacho 1"
+tipo = "habitacion"
+x = 4.0
+y = 0.0
+ancho = 6.0
+fondo = 6.0
+
+[[sala]]
+nombre = "Despacho 2"
+tipo = "habitacion"
+x = 10.0
+y = 0.0
+ancho = 6.0
+fondo = 6.0
+
+[[sala]]
+nombre = "Despacho 3"
+tipo = "habitacion"
+x = 16.0
+y = 0.0
+ancho = 6.0
+fondo = 6.0
+
+[[sala]]
+nombre = "Despacho 4"
+tipo = "habitacion"
+x = 22.0
+y = 0.0
+ancho = 6.0
+fondo = 6.0
+
+# --- Lado sur ---
+[[sala]]
+nombre = "Despacho 5"
+tipo = "habitacion"
+x = 4.0
+y = 8.0
+ancho = 8.0
+fondo = 6.0
+
+[[sala]]
+nombre = "Sala de reuniones"
+tipo = "habitacion"
+x = 12.0
+y = 8.0
+ancho = 8.0
+fondo = 6.0
+
+[[sala]]
+nombre = "Despacho 6"
+tipo = "habitacion"
+x = 20.0
+y = 8.0
+ancho = 8.0
+fondo = 6.0
+
+# --- Conexiones (cada puerta en el centro de la pared común) ---
+[[conexion]]
+desde = "Pasillo"
+hasta = "Escalera principal"
+tipo = "puerta"
+ancho = 1.0
+
+[[conexion]]
+desde = "Pasillo"
+hasta = "Escalera de emergencia"
+tipo = "puerta"
+ancho = 1.0
+
+[[conexion]]
+desde = "Despacho 1"
+hasta = "Pasillo"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Despacho 2"
+hasta = "Pasillo"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Despacho 3"
+hasta = "Pasillo"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Despacho 4"
+hasta = "Pasillo"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Despacho 5"
+hasta = "Pasillo"
+tipo = "puerta"
+
+# La sala de reuniones tiene dos puertas (dos canales de servicio): una al
+# pasillo y otra al Despacho 6. Cruzar una sala cuesta su recorrido real.
+[[conexion]]
+desde = "Sala de reuniones"
+hasta = "Pasillo"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Sala de reuniones"
+hasta = "Despacho 6"
+tipo = "puerta"
+
+[[conexion]]
+desde = "Despacho 6"
+hasta = "Pasillo"
+tipo = "puerta"

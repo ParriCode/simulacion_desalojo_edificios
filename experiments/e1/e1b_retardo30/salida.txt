@@ -1,0 +1,243 @@
+Edificio: 4 plantas, 329 personas ([78, 151, 87, 13] por planta), 40 réplicas, semilla base 2026
+Réplica 0 (semilla 2026): T95 = 131.96 s, T100 = 248.33 s, evacuados 329/329, retardo medio 30.28 s, espera media en colas 5.14 s
+  Puerta Principal: 208 personas (63.2 %), espera media 6.19 s, máxima 14.69 s, cola máxima 31, flujo medio 0.91 pers/s
+  Puerta Emergencia: 121 personas (36.8 %), espera media 0.98 s, máxima 4.76 s, cola máxima 9, flujo medio 0.75 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 11 (espera máx. 7.25 s), P1 Pasillo este 4 (espera máx. 2.29 s), P0 Pasillo norte 3 (espera máx. 1.97 s)
+  Escalera Principal: 160 personas bajan, una cada 1.36 s
+  Escalera Emergencia: 91 personas bajan, una cada 1.54 s
+Réplica 1 (semilla 2027): T95 = 142.80 s, T100 = 329.02 s, evacuados 329/329, retardo medio 30.42 s, espera media en colas 6.45 s
+  Puerta Principal: 212 personas (64.4 %), espera media 4.64 s, máxima 10.37 s, cola máxima 22, flujo medio 0.69 pers/s
+  Puerta Emergencia: 117 personas (35.6 %), espera media 0.93 s, máxima 4.79 s, cola máxima 9, flujo medio 0.57 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 26 (espera máx. 17.59 s), P1 Pasillo este 3 (espera máx. 1.92 s), P0 Pasillo norte 2 (espera máx. 1.29 s)
+  Escalera Principal: 160 personas bajan, una cada 1.91 s
+  Escalera Emergencia: 91 personas bajan, una cada 2.07 s
+Réplica 2 (semilla 2028): T95 = 135.75 s, T100 = 294.62 s, evacuados 329/329, retardo medio 28.51 s, espera media en colas 5.99 s
+  Puerta Principal: 208 personas (63.2 %), espera media 5.11 s, máxima 12.06 s, cola máxima 25, flujo medio 1.06 pers/s
+  Puerta Emergencia: 121 personas (36.8 %), espera media 2.01 s, máxima 6.93 s, cola máxima 12, flujo medio 0.44 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 19 (espera máx. 12.53 s), P1 Pasillo este 6 (espera máx. 4.13 s), P2 Pasillo norte 6 (espera máx. 4.05 s)
+  Escalera Principal: 156 personas bajan, una cada 1.11 s
+  Escalera Emergencia: 95 personas bajan, una cada 2.75 s
+Réplica 3 (semilla 2029): T95 = 137.20 s, T100 = 300.11 s, evacuados 329/329, retardo medio 30.85 s, espera media en colas 4.75 s
+  Puerta Principal: 209 personas (63.5 %), espera media 4.45 s, máxima 10.75 s, cola máxima 23, flujo medio 0.74 pers/s
+  Puerta Emergencia: 120 personas (36.5 %), espera media 0.71 s, máxima 3.37 s, cola máxima 6, flujo medio 0.57 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 15 (espera máx. 10.17 s), P1 Pasillo este 6 (espera máx. 3.97 s), P2 Pasillo norte 4 (espera máx. 2.16 s)
+  Escalera Principal: 162 personas bajan, una cada 1.67 s
+  Escalera Emergencia: 89 personas bajan, una cada 2.25 s
+Réplica 4 (semilla 2030): T95 = 138.54 s, T100 = 378.32 s, evacuados 329/329, retardo medio 30.44 s, espera media en colas 5.69 s
+  Puerta Principal: 210 personas (63.8 %), espera media 4.71 s, máxima 12.08 s, cola máxima 25, flujo medio 0.59 pers/s
+  Puerta Emergencia: 119 personas (36.2 %), espera media 0.63 s, máxima 3.54 s, cola máxima 7, flujo medio 0.73 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 23 (espera máx. 15.85 s), P2 Pasillo norte 6 (espera máx. 3.68 s), P0 Pasillo norte 3 (espera máx. 1.86 s)
+  Escalera Principal: 162 personas bajan, una cada 2.13 s
+  Escalera Emergencia: 89 personas bajan, una cada 1.64 s
+Réplica 5 (semilla 2031): T95 = 155.37 s, T100 = 340.50 s, evacuados 329/329, retardo medio 29.22 s, espera media en colas 7.78 s
+  Puerta Principal: 227 personas (69.0 %), espera media 7.44 s, máxima 16.86 s, cola máxima 35, flujo medio 0.69 pers/s
+  Puerta Emergencia: 102 personas (31.0 %), espera media 0.38 s, máxima 2.21 s, cola máxima 4, flujo medio 0.52 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 25 (espera máx. 16.85 s), P0 Pasillo norte 3 (espera máx. 1.45 s), P1 Pasillo este 3 (espera máx. 1.78 s)
+  Escalera Principal: 174 personas bajan, una cada 1.77 s
+  Escalera Emergencia: 77 personas bajan, una cada 2.30 s
+Réplica 6 (semilla 2032): T95 = 131.06 s, T100 = 188.56 s, evacuados 329/329, retardo medio 29.83 s, espera media en colas 6.21 s
+  Puerta Principal: 209 personas (63.5 %), espera media 6.21 s, máxima 12.45 s, cola máxima 26, flujo medio 1.21 pers/s
+  Puerta Emergencia: 120 personas (36.5 %), espera media 0.73 s, máxima 3.41 s, cola máxima 6, flujo medio 0.90 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 21 (espera máx. 13.96 s), P0 Pasillo norte 3 (espera máx. 1.70 s), P1 Pasillo este 3 (espera máx. 1.83 s)
+  Escalera Principal: 152 personas bajan, una cada 0.98 s
+  Escalera Emergencia: 99 personas bajan, una cada 1.23 s
+Réplica 7 (semilla 2033): T95 = 135.41 s, T100 = 189.71 s, evacuados 329/329, retardo medio 30.36 s, espera media en colas 6.40 s
+  Puerta Principal: 213 personas (64.7 %), espera media 7.10 s, máxima 18.10 s, cola máxima 38, flujo medio 1.19 pers/s
+  Puerta Emergencia: 116 personas (35.3 %), espera media 0.79 s, máxima 2.69 s, cola máxima 5, flujo medio 0.81 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 13 (espera máx. 8.49 s), P1 Pasillo este 4 (espera máx. 2.52 s), P1 Aula S4 3 (espera máx. 2.36 s)
+  Escalera Principal: 163 personas bajan, una cada 0.98 s
+  Escalera Emergencia: 88 personas bajan, una cada 1.35 s
+Réplica 8 (semilla 2034): T95 = 142.54 s, T100 = 345.35 s, evacuados 329/329, retardo medio 29.74 s, espera media en colas 5.71 s
+  Puerta Principal: 211 personas (64.1 %), espera media 6.73 s, máxima 15.40 s, cola máxima 32, flujo medio 1.59 pers/s
+  Puerta Emergencia: 118 personas (35.9 %), espera media 1.05 s, máxima 5.41 s, cola máxima 10, flujo medio 0.36 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 8 (espera máx. 5.06 s), P1 Pasillo este 6 (espera máx. 3.99 s), P2 Pasillo norte 4 (espera máx. 2.75 s)
+  Escalera Principal: 164 personas bajan, una cada 0.75 s
+  Escalera Emergencia: 87 personas bajan, una cada 3.59 s
+Réplica 9 (semilla 2035): T95 = 132.73 s, T100 = 235.49 s, evacuados 329/329, retardo medio 30.37 s, espera media en colas 7.28 s
+  Puerta Principal: 217 personas (66.0 %), espera media 7.58 s, máxima 18.03 s, cola máxima 38, flujo medio 1.01 pers/s
+  Puerta Emergencia: 112 personas (34.0 %), espera media 0.51 s, máxima 2.34 s, cola máxima 4, flujo medio 0.72 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 17 (espera máx. 11.37 s), P2 Pasillo norte 5 (espera máx. 2.86 s), P1 Pasillo este 4 (espera máx. 2.53 s)
+  Escalera Principal: 166 personas bajan, una cada 1.23 s
+  Escalera Emergencia: 85 personas bajan, una cada 1.61 s
+Réplica 10 (semilla 2036): T95 = 132.24 s, T100 = 298.41 s, evacuados 329/329, retardo medio 30.71 s, espera media en colas 6.60 s
+  Puerta Principal: 212 personas (64.4 %), espera media 5.18 s, máxima 14.10 s, cola máxima 30, flujo medio 1.07 pers/s
+  Puerta Emergencia: 117 personas (35.6 %), espera media 1.50 s, máxima 5.44 s, cola máxima 10, flujo medio 0.42 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 25 (espera máx. 16.95 s), P0 Pasillo norte 5 (espera máx. 3.28 s), P1 Pasillo este 4 (espera máx. 2.69 s)
+  Escalera Principal: 159 personas bajan, una cada 1.12 s
+  Escalera Emergencia: 92 personas bajan, una cada 2.84 s
+Réplica 11 (semilla 2037): T95 = 137.97 s, T100 = 289.87 s, evacuados 329/329, retardo medio 29.20 s, espera media en colas 4.75 s
+  Puerta Principal: 209 personas (63.5 %), espera media 4.19 s, máxima 10.42 s, cola máxima 22, flujo medio 0.76 pers/s
+  Puerta Emergencia: 120 personas (36.5 %), espera media 1.59 s, máxima 7.26 s, cola máxima 13, flujo medio 0.59 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 17 (espera máx. 11.36 s), P2 Pasillo norte 7 (espera máx. 4.71 s), P0 Pasillo norte 4 (espera máx. 2.49 s)
+  Escalera Principal: 164 personas bajan, una cada 1.56 s
+  Escalera Emergencia: 87 personas bajan, una cada 2.23 s
+Réplica 12 (semilla 2038): T95 = 140.91 s, T100 = 244.84 s, evacuados 329/329, retardo medio 28.95 s, espera media en colas 7.15 s
+  Puerta Principal: 207 personas (62.9 %), espera media 6.60 s, máxima 14.19 s, cola máxima 30, flujo medio 1.17 pers/s
+  Puerta Emergencia: 122 personas (37.1 %), espera media 2.34 s, máxima 6.93 s, cola máxima 12, flujo medio 0.55 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 14 (espera máx. 9.69 s), P1 Pasillo este 11 (espera máx. 7.50 s), P0 Pasillo norte 7 (espera máx. 4.22 s)
+  Escalera Principal: 152 personas bajan, una cada 1.01 s
+  Escalera Emergencia: 99 personas bajan, una cada 2.13 s
+Réplica 13 (semilla 2039): T95 = 136.79 s, T100 = 217.86 s, evacuados 329/329, retardo medio 29.73 s, espera media en colas 5.51 s
+  Puerta Principal: 213 personas (64.7 %), espera media 4.50 s, máxima 13.59 s, cola máxima 28, flujo medio 1.35 pers/s
+  Puerta Emergencia: 116 personas (35.3 %), espera media 0.60 s, máxima 2.30 s, cola máxima 4, flujo medio 0.59 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 20 (espera máx. 13.43 s), P2 Pasillo norte 5 (espera máx. 3.25 s), P0 Pasillo norte 3 (espera máx. 1.64 s)
+  Escalera Principal: 168 personas bajan, una cada 0.81 s
+  Escalera Emergencia: 83 personas bajan, una cada 2.21 s
+Réplica 14 (semilla 2040): T95 = 140.36 s, T100 = 266.34 s, evacuados 329/329, retardo medio 30.01 s, espera media en colas 6.43 s
+  Puerta Principal: 212 personas (64.4 %), espera media 4.95 s, máxima 12.54 s, cola máxima 26, flujo medio 0.85 pers/s
+  Puerta Emergencia: 117 personas (35.6 %), espera media 2.37 s, máxima 7.43 s, cola máxima 13, flujo medio 0.77 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 23 (espera máx. 15.30 s), P1 Pasillo este 3 (espera máx. 1.53 s), P2 Pasillo norte 3 (espera máx. 1.77 s)
+  Escalera Principal: 167 personas bajan, una cada 1.38 s
+  Escalera Emergencia: 84 personas bajan, una cada 1.55 s
+Réplica 15 (semilla 2041): T95 = 138.48 s, T100 = 240.12 s, evacuados 329/329, retardo medio 29.19 s, espera media en colas 9.31 s
+  Puerta Principal: 228 personas (69.3 %), espera media 10.43 s, máxima 23.41 s, cola máxima 49, flujo medio 1.02 pers/s
+  Puerta Emergencia: 101 personas (30.7 %), espera media 0.31 s, máxima 2.11 s, cola máxima 4, flujo medio 0.70 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 16 (espera máx. 10.85 s), P2 Pasillo norte 9 (espera máx. 5.72 s), P0 Pasillo norte 3 (espera máx. 1.70 s)
+  Escalera Principal: 174 personas bajan, una cada 1.20 s
+  Escalera Emergencia: 77 personas bajan, una cada 1.82 s
+Réplica 16 (semilla 2042): T95 = 140.76 s, T100 = 240.98 s, evacuados 329/329, retardo medio 31.52 s, espera media en colas 6.97 s
+  Puerta Principal: 220 personas (66.9 %), espera media 7.65 s, máxima 17.78 s, cola máxima 37, flujo medio 1.02 pers/s
+  Puerta Emergencia: 109 personas (33.1 %), espera media 0.35 s, máxima 2.11 s, cola máxima 4, flujo medio 0.81 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 17 (espera máx. 11.19 s), P2 Pasillo norte 4 (espera máx. 2.76 s), P1 Pasillo este 3 (espera máx. 1.44 s)
+  Escalera Principal: 171 personas bajan, una cada 1.22 s
+  Escalera Emergencia: 80 personas bajan, una cada 1.48 s
+Réplica 17 (semilla 2043): T95 = 144.31 s, T100 = 261.00 s, evacuados 329/329, retardo medio 30.40 s, espera media en colas 5.18 s
+  Puerta Principal: 215 personas (65.3 %), espera media 5.23 s, máxima 14.63 s, cola máxima 31, flujo medio 0.88 pers/s
+  Puerta Emergencia: 114 personas (34.7 %), espera media 1.37 s, máxima 4.99 s, cola máxima 9, flujo medio 0.55 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 12 (espera máx. 7.68 s), P1 Pasillo este 6 (espera máx. 3.93 s), P2 Pasillo norte 4 (espera máx. 2.08 s)
+  Escalera Principal: 162 personas bajan, una cada 1.41 s
+  Escalera Emergencia: 89 personas bajan, una cada 2.13 s
+Réplica 18 (semilla 2044): T95 = 131.58 s, T100 = 173.81 s, evacuados 329/329, retardo medio 28.47 s, espera media en colas 5.29 s
+  Puerta Principal: 210 personas (63.8 %), espera media 4.80 s, máxima 13.79 s, cola máxima 29, flujo medio 1.39 pers/s
+  Puerta Emergencia: 119 personas (36.2 %), espera media 0.61 s, máxima 2.62 s, cola máxima 5, flujo medio 0.84 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 16 (espera máx. 10.78 s), P0 Pasillo norte 5 (espera máx. 2.91 s), P1 Pasillo este 4 (espera máx. 2.56 s)
+  Escalera Principal: 157 personas bajan, una cada 0.90 s
+  Escalera Emergencia: 94 personas bajan, una cada 1.33 s
+Réplica 19 (semilla 2045): T95 = 134.00 s, T100 = 406.78 s, evacuados 329/329, retardo medio 29.06 s, espera media en colas 8.30 s
+  Puerta Principal: 223 personas (67.8 %), espera media 8.62 s, máxima 18.86 s, cola máxima 39, flujo medio 0.57 pers/s
+  Puerta Emergencia: 106 personas (32.2 %), espera media 0.96 s, máxima 3.67 s, cola máxima 7, flujo medio 0.82 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 17 (espera máx. 11.64 s), P1 Pasillo este 7 (espera máx. 4.37 s), P2 Pasillo norte 4 (espera máx. 2.35 s)
+  Escalera Principal: 173 personas bajan, una cada 2.14 s
+  Escalera Emergencia: 78 personas bajan, una cada 1.37 s
+Réplica 20 (semilla 2046): T95 = 137.51 s, T100 = 211.45 s, evacuados 329/329, retardo medio 31.54 s, espera media en colas 4.61 s
+  Puerta Principal: 216 personas (65.7 %), espera media 4.37 s, máxima 13.53 s, cola máxima 28, flujo medio 1.20 pers/s
+  Puerta Emergencia: 113 personas (34.3 %), espera media 0.78 s, máxima 2.89 s, cola máxima 5, flujo medio 0.58 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 15 (espera máx. 9.85 s), P1 Pasillo este 4 (espera máx. 2.45 s), P2 Pasillo norte 4 (espera máx. 2.45 s)
+  Escalera Principal: 161 personas bajan, una cada 1.02 s
+  Escalera Emergencia: 90 personas bajan, una cada 1.90 s
+Réplica 21 (semilla 2047): T95 = 146.15 s, T100 = 223.07 s, evacuados 329/329, retardo medio 31.23 s, espera media en colas 7.16 s
+  Puerta Principal: 220 personas (66.9 %), espera media 6.22 s, máxima 14.40 s, cola máxima 30, flujo medio 1.07 pers/s
+  Puerta Emergencia: 109 personas (33.1 %), espera media 1.92 s, máxima 5.59 s, cola máxima 10, flujo medio 0.54 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 19 (espera máx. 12.81 s), P2 Pasillo norte 5 (espera máx. 2.83 s), P0 Pasillo este 3 (espera máx. 1.95 s)
+  Escalera Principal: 164 personas bajan, una cada 1.11 s
+  Escalera Emergencia: 87 personas bajan, una cada 2.04 s
+Réplica 22 (semilla 2048): T95 = 141.37 s, T100 = 245.06 s, evacuados 329/329, retardo medio 30.31 s, espera media en colas 3.81 s
+  Puerta Principal: 210 personas (63.8 %), espera media 3.79 s, máxima 10.44 s, cola máxima 22, flujo medio 0.90 pers/s
+  Puerta Emergencia: 119 personas (36.2 %), espera media 1.06 s, máxima 4.19 s, cola máxima 8, flujo medio 0.55 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 12 (espera máx. 8.11 s), P1 Aula N5 4 (espera máx. 2.94 s), P0 Pasillo norte 3 (espera máx. 1.71 s)
+  Escalera Principal: 162 personas bajan, una cada 1.31 s
+  Escalera Emergencia: 89 personas bajan, una cada 2.28 s
+Réplica 23 (semilla 2049): T95 = 139.35 s, T100 = 192.99 s, evacuados 329/329, retardo medio 30.08 s, espera media en colas 7.08 s
+  Puerta Principal: 215 personas (65.3 %), espera media 5.99 s, máxima 13.71 s, cola máxima 29, flujo medio 1.23 pers/s
+  Puerta Emergencia: 114 personas (34.7 %), espera media 0.74 s, máxima 2.96 s, cola máxima 6, flujo medio 0.77 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 24 (espera máx. 16.36 s), P0 Pasillo norte 4 (espera máx. 2.27 s), P1 Pasillo este 3 (espera máx. 1.92 s)
+  Escalera Principal: 162 personas bajan, una cada 1.01 s
+  Escalera Emergencia: 89 personas bajan, una cada 1.49 s
+Réplica 24 (semilla 2050): T95 = 145.83 s, T100 = 482.83 s, evacuados 329/329, retardo medio 29.80 s, espera media en colas 4.67 s
+  Puerta Principal: 222 personas (67.5 %), espera media 4.52 s, máxima 12.65 s, cola máxima 27, flujo medio 0.48 pers/s
+  Puerta Emergencia: 107 personas (32.5 %), espera media 0.29 s, máxima 1.78 s, cola máxima 4, flujo medio 0.71 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 13 (espera máx. 8.62 s), P0 Pasillo norte 3 (espera máx. 1.72 s), P2 Pasillo norte 3 (espera máx. 1.55 s)
+  Escalera Principal: 167 personas bajan, una cada 2.69 s
+  Escalera Emergencia: 84 personas bajan, una cada 1.64 s
+Réplica 25 (semilla 2051): T95 = 138.82 s, T100 = 258.91 s, evacuados 329/329, retardo medio 30.47 s, espera media en colas 7.20 s
+  Puerta Principal: 226 personas (68.7 %), espera media 7.06 s, máxima 18.45 s, cola máxima 39, flujo medio 0.94 pers/s
+  Puerta Emergencia: 103 personas (31.3 %), espera media 0.67 s, máxima 4.12 s, cola máxima 7, flujo medio 0.52 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 24 (espera máx. 16.13 s), P2 Pasillo norte 4 (espera máx. 2.21 s), P0 Pasillo norte 3 (espera máx. 1.75 s)
+  Escalera Principal: 172 personas bajan, una cada 1.31 s
+  Escalera Emergencia: 79 personas bajan, una cada 2.27 s
+Réplica 26 (semilla 2052): T95 = 135.56 s, T100 = 218.74 s, evacuados 329/329, retardo medio 28.27 s, espera media en colas 6.88 s
+  Puerta Principal: 220 personas (66.9 %), espera media 5.78 s, máxima 15.32 s, cola máxima 32, flujo medio 1.09 pers/s
+  Puerta Emergencia: 109 personas (33.1 %), espera media 0.63 s, máxima 3.72 s, cola máxima 7, flujo medio 0.66 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 24 (espera máx. 16.36 s), P0 Pasillo norte 4 (espera máx. 2.37 s), P1 Pasillo este 4 (espera máx. 2.19 s)
+  Escalera Principal: 167 personas bajan, una cada 1.13 s
+  Escalera Emergencia: 84 personas bajan, una cada 1.86 s
+Réplica 27 (semilla 2053): T95 = 137.92 s, T100 = 331.27 s, evacuados 329/329, retardo medio 30.92 s, espera media en colas 4.90 s
+  Puerta Principal: 208 personas (63.2 %), espera media 5.61 s, máxima 14.00 s, cola máxima 29, flujo medio 0.68 pers/s
+  Puerta Emergencia: 121 personas (36.8 %), espera media 0.90 s, máxima 3.68 s, cola máxima 7, flujo medio 0.88 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 11 (espera máx. 7.44 s), P0 Pasillo norte 5 (espera máx. 3.06 s), P2 Pasillo norte 5 (espera máx. 3.13 s)
+  Escalera Principal: 159 personas bajan, una cada 1.84 s
+  Escalera Emergencia: 92 personas bajan, una cada 1.44 s
+Réplica 28 (semilla 2054): T95 = 141.26 s, T100 = 244.56 s, evacuados 329/329, retardo medio 31.90 s, espera media en colas 6.49 s
+  Puerta Principal: 222 personas (67.5 %), espera media 6.06 s, máxima 13.79 s, cola máxima 29, flujo medio 0.98 pers/s
+  Puerta Emergencia: 107 personas (32.5 %), espera media 0.46 s, máxima 2.98 s, cola máxima 6, flujo medio 0.48 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 21 (espera máx. 14.02 s), P0 Pasillo norte 3 (espera máx. 1.57 s), P2 Aula N4 3 (espera máx. 2.79 s)
+  Escalera Principal: 168 personas bajan, una cada 1.25 s
+  Escalera Emergencia: 83 personas bajan, una cada 2.53 s
+Réplica 29 (semilla 2055): T95 = 135.35 s, T100 = 176.67 s, evacuados 329/329, retardo medio 29.04 s, espera media en colas 7.98 s
+  Puerta Principal: 226 personas (68.7 %), espera media 8.26 s, máxima 16.80 s, cola máxima 35, flujo medio 1.40 pers/s
+  Puerta Emergencia: 103 personas (31.3 %), espera media 0.38 s, máxima 1.86 s, cola máxima 4, flujo medio 0.68 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 18 (espera máx. 12.32 s), P0 Pasillo norte 4 (espera máx. 2.47 s), P2 Pasillo norte 4 (espera máx. 2.52 s)
+  Escalera Principal: 168 personas bajan, una cada 0.86 s
+  Escalera Emergencia: 83 personas bajan, una cada 1.71 s
+Réplica 30 (semilla 2056): T95 = 137.55 s, T100 = 202.85 s, evacuados 329/329, retardo medio 29.26 s, espera media en colas 8.15 s
+  Puerta Principal: 231 personas (70.2 %), espera media 7.40 s, máxima 14.51 s, cola máxima 30, flujo medio 1.21 pers/s
+  Puerta Emergencia: 98 personas (29.8 %), espera media 0.53 s, máxima 2.22 s, cola máxima 4, flujo medio 0.63 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 22 (espera máx. 14.96 s), P2 Pasillo norte 8 (espera máx. 5.34 s), P1 Pasillo este 4 (espera máx. 2.18 s)
+  Escalera Principal: 176 personas bajan, una cada 0.95 s
+  Escalera Emergencia: 75 personas bajan, una cada 1.91 s
+Réplica 31 (semilla 2057): T95 = 134.68 s, T100 = 210.04 s, evacuados 329/329, retardo medio 28.81 s, espera media en colas 3.89 s
+  Puerta Principal: 197 personas (59.9 %), espera media 3.40 s, máxima 8.18 s, cola máxima 17, flujo medio 1.03 pers/s
+  Puerta Emergencia: 132 personas (40.1 %), espera media 0.56 s, máxima 2.30 s, cola máxima 4, flujo medio 0.70 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 16 (espera máx. 10.98 s), P1 Pasillo este 5 (espera máx. 2.88 s), P2 Pasillo norte 4 (espera máx. 2.10 s)
+  Escalera Principal: 149 personas bajan, una cada 1.11 s
+  Escalera Emergencia: 102 personas bajan, una cada 1.71 s
+Réplica 32 (semilla 2058): T95 = 138.28 s, T100 = 276.42 s, evacuados 329/329, retardo medio 29.78 s, espera media en colas 4.00 s
+  Puerta Principal: 197 personas (59.9 %), espera media 2.94 s, máxima 8.79 s, cola máxima 19, flujo medio 1.03 pers/s
+  Puerta Emergencia: 132 personas (40.1 %), espera media 1.48 s, máxima 6.42 s, cola máxima 11, flujo medio 0.51 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 14 (espera máx. 9.58 s), P1 Pasillo este 5 (espera máx. 3.14 s), P0 Pasillo norte 4 (espera máx. 2.68 s)
+  Escalera Principal: 150 personas bajan, una cada 1.24 s
+  Escalera Emergencia: 101 personas bajan, una cada 2.42 s
+Réplica 33 (semilla 2059): T95 = 139.94 s, T100 = 270.29 s, evacuados 329/329, retardo medio 30.82 s, espera media en colas 5.75 s
+  Puerta Principal: 225 personas (68.4 %), espera media 5.20 s, máxima 13.52 s, cola máxima 28, flujo medio 1.32 pers/s
+  Puerta Emergencia: 104 personas (31.6 %), espera media 0.30 s, máxima 1.56 s, cola máxima 3, flujo medio 0.42 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 17 (espera máx. 11.67 s), P0 Pasillo norte 3 (espera máx. 1.99 s), P1 Pasillo este 3 (espera máx. 1.88 s)
+  Escalera Principal: 170 personas bajan, una cada 0.97 s
+  Escalera Emergencia: 81 personas bajan, una cada 2.99 s
+Réplica 34 (semilla 2060): T95 = 134.46 s, T100 = 313.13 s, evacuados 329/329, retardo medio 30.51 s, espera media en colas 6.94 s
+  Puerta Principal: 221 personas (67.2 %), espera media 5.90 s, máxima 14.88 s, cola máxima 31, flujo medio 0.76 pers/s
+  Puerta Emergencia: 108 personas (32.8 %), espera media 0.60 s, máxima 2.41 s, cola máxima 5, flujo medio 0.82 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 24 (espera máx. 16.02 s), P2 Pasillo norte 5 (espera máx. 3.11 s), P0 Pasillo este 3 (espera máx. 1.41 s)
+  Escalera Principal: 174 personas bajan, una cada 1.62 s
+  Escalera Emergencia: 77 personas bajan, una cada 1.51 s
+Réplica 35 (semilla 2061): T95 = 135.34 s, T100 = 232.19 s, evacuados 329/329, retardo medio 29.90 s, espera media en colas 6.71 s
+  Puerta Principal: 219 personas (66.6 %), espera media 6.61 s, máxima 15.04 s, cola máxima 31, flujo medio 1.01 pers/s
+  Puerta Emergencia: 110 personas (33.4 %), espera media 0.46 s, máxima 2.47 s, cola máxima 5, flujo medio 0.53 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 19 (espera máx. 13.10 s), P1 Pasillo este 4 (espera máx. 2.20 s), P0 Pasillo norte 3 (espera máx. 1.69 s)
+  Escalera Principal: 170 personas bajan, una cada 1.17 s
+  Escalera Emergencia: 81 personas bajan, una cada 2.35 s
+Réplica 36 (semilla 2062): T95 = 137.66 s, T100 = 257.22 s, evacuados 329/329, retardo medio 28.58 s, espera media en colas 5.10 s
+  Puerta Principal: 208 personas (63.2 %), espera media 3.88 s, máxima 9.84 s, cola máxima 21, flujo medio 0.87 pers/s
+  Puerta Emergencia: 121 personas (36.8 %), espera media 0.82 s, máxima 3.59 s, cola máxima 7, flujo medio 0.77 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 21 (espera máx. 14.54 s), P0 Pasillo norte 5 (espera máx. 3.00 s), P2 Pasillo este 4 (espera máx. 2.38 s)
+  Escalera Principal: 160 personas bajan, una cada 1.37 s
+  Escalera Emergencia: 91 personas bajan, una cada 1.54 s
+Réplica 37 (semilla 2063): T95 = 134.96 s, T100 = 182.41 s, evacuados 329/329, retardo medio 29.35 s, espera media en colas 8.95 s
+  Puerta Principal: 223 personas (67.8 %), espera media 8.46 s, máxima 19.79 s, cola máxima 41, flujo medio 1.49 pers/s
+  Puerta Emergencia: 106 personas (32.2 %), espera media 0.41 s, máxima 1.70 s, cola máxima 3, flujo medio 0.70 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 25 (espera máx. 16.88 s), P2 Pasillo norte 8 (espera máx. 5.54 s), P0 Pasillo norte 3 (espera máx. 1.64 s)
+  Escalera Principal: 171 personas bajan, una cada 0.77 s
+  Escalera Emergencia: 80 personas bajan, una cada 1.82 s
+Réplica 38 (semilla 2064): T95 = 142.34 s, T100 = 340.87 s, evacuados 329/329, retardo medio 28.92 s, espera media en colas 6.75 s
+  Puerta Principal: 219 personas (66.6 %), espera media 5.69 s, máxima 16.09 s, cola máxima 34, flujo medio 0.68 pers/s
+  Puerta Emergencia: 110 personas (33.4 %), espera media 0.49 s, máxima 2.57 s, cola máxima 5, flujo medio 0.41 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 26 (espera máx. 17.98 s), P1 Pasillo este 3 (espera máx. 1.42 s), P2 Pasillo norte 3 (espera máx. 2.06 s)
+  Escalera Principal: 170 personas bajan, una cada 1.83 s
+  Escalera Emergencia: 81 personas bajan, una cada 3.03 s
+Réplica 39 (semilla 2065): T95 = 132.67 s, T100 = 320.90 s, evacuados 329/329, retardo medio 30.55 s, espera media en colas 5.28 s
+  Puerta Principal: 210 personas (63.8 %), espera media 5.05 s, máxima 14.03 s, cola máxima 29, flujo medio 0.69 pers/s
+  Puerta Emergencia: 119 personas (36.2 %), espera media 0.44 s, máxima 2.65 s, cola máxima 5, flujo medio 0.67 pers/s
+  Mayores colas comunes de sala: P1 Pasillo norte 20 (espera máx. 13.57 s), P1 Pasillo este 3 (espera máx. 1.51 s), P2 Pasillo norte 3 (espera máx. 2.06 s)
+  Escalera Principal: 166 personas bajan, una cada 1.74 s
+  Escalera Emergencia: 85 personas bajan, una cada 1.93 s
+Media de 40 réplicas: T95 = 138.19 s, T100 = 267.05 s
+CSV exportado a resultados.csv
