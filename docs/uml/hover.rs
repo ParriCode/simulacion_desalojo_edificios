@@ -43,8 +43,12 @@ pub struct Card {
 pub fn num(value: f64, decimals: usize) -> String {}
 fn short(value: f64) -> String {}
 pub fn service_help(flow: f64, width: f64, service: f64) -> String {}
+pub fn crossing_help(params: &Parameters, width: f64, service: f64) -> String {}
+pub fn street_service_help(flow: f64, width: f64, total: f64) -> String {}
+pub fn busy_doors(frame: &SimulationFrame) -> HashSet<usize> {}
 pub fn reaction_help(params: &Parameters, value: f64) -> String {}
-pub fn stair_help(floor: usize, length: f64, speed: f64, time: f64) -> String {}
+fn short3(value: f64) -> String {}
+pub fn stair_help(floor: usize, profile: &StairProfile, speed: f64, time: f64) -> String {}
 pub fn p_main_help(params: &Parameters, d_main: Option<f64>, d_emergency: Option<f64>, p: f64) -> String {}
 pub fn distance_help(plan: &FloorPlan, name: &str, from: usize, stair: Option<usize>) -> String {}
 pub fn interval_help(arrivals: &[f64]) -> String {}
@@ -57,7 +61,7 @@ pub fn door_name(building: &Building, door: usize) -> String {}
 pub fn next_door_text(plan: &FloorPlan, person: &Person, state: &PersonState) -> String {}
 pub fn current_floor(building: &Building, location: &Location, time: f64) -> String {}
 pub fn person_card(scene: &Scene, id: u32) -> Option<Card> {}
-fn service_line(prefix: &str, width: f64, service: f64, flow: f64) -> Line {}
+fn service_line(prefix: &str, width: f64, service: f64, params: &Parameters) -> Line {}
 pub fn room_card(scene: &Scene, node: usize) -> Option<Card> {}
 pub fn door_card(scene: &Scene, door: usize) -> Option<Card> {}
 pub fn arrivals_until(stats: &StairStats, time: f64) -> Vec<f64> {}

@@ -32,5 +32,5 @@ fn segment_zone((a, b): Segment, reach: f32) -> Rect {}
 fn middle((a, b): Segment) -> Vec2 {}
 fn draw_dashed((a, b): Segment, color: Color) {}
 pub fn draw_floor(scene: &Scene, floor: usize, layout: &PlanLayout, hits: &mut Hits) {}
-fn queue_positions(segment: Segment, people: &[(usize, &PersonState)], layout: &PlanLayout, size: f32) -> Vec<Vec2> {}
+fn draw_colored_grid(people: &[(&PersonState, Color)], area: Rect, hits: &mut Hits) {}
 fn landing_exit(plan: &FloorPlan, local: usize) -> Option<ExitKind> {}

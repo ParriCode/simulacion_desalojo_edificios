@@ -10,6 +10,7 @@ pub struct SimulationFrame {
     pub time: u64,
     pub people: Vec<PersonState>,
     pub door_served: Vec<usize>,
+    pub queues: Vec<Vec<u32>>,
 }
 impl SimulationFrame {
     fn capture(building: &Building, time: u64) -> Self {}

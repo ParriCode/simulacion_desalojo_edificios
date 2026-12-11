@@ -570,14 +570,16 @@ La clase central es `Building`: posee el plano (`FloorPlan`), las personas, las 
     inset: 5pt,
     align: left + horizon,
     table.header([*Tipo*], [*Fichero*], [*Papel*]),
-    [`FloorPlan`], [`config.rs`], [Edificio ya validado: plantas, personas por planta, perfil de la escalera y longitud por planta $ell$, semilla, réplicas, parámetros, nodos y conexiones de la planta tipo y los rellanos de las dos escaleras.],
-    [`Parameters`], [`config.rs`], [Los 17 parámetros del modelo con sus valores por defecto (retardo, logística, velocidades, flujo de puerta…). Se pueden sobrescribir en `[parametros]`.],
+    [`FloorPlan`], [`config.rs`], [Edificio ya validado: plantas, personas de cada planta (`people_per_floor`, y `population()` para $N$), semilla, réplicas (40 por defecto), parámetros —con el perfil efectivo de la escalera en `params.escalera`—, nodos y conexiones de la planta tipo y los rellanos de las dos escaleras. `stair_length_per_floor()` da $ell$.],
+    [`Population`], [`config.rs`], [`personas_por_planta`: un entero (`Uniform`, la misma cifra en cada planta) o una lista (`PerFloor`, una cifra por planta; debe tener tantos valores como plantas). `per_floor` la expande (#D(1)).],
+    [`Pais`, `StairProfile`, `StairSection`], [`config.rs`], [Perfil de la escalera (#D(1)). `Pais` es el país cuyo estándar se usa por defecto: hoy solo existe `Espana`; para añadir otro basta una variante y su rama en `Pais::standard`, y `ALL` lo ofrece al menú de ajustes. `StairProfile` guarda $c$, $H$, $w$ y $h_p$ (`contrahuella`, `huella`, `ancho`, `altura_planta`) y calcula $n$ (`steps`) y $ell$ (`length_per_floor`). `StairSection` es la sección opcional `[escalera]` del TOML, cuyos valores sustituyen a los del país (`profile`).],
+    [`Parameters`], [`config.rs`], [Los 19 parámetros editables de `[parametros]` con sus valores por defecto (retardo, logística, velocidad en planta, velocidad en escalera, flujo y anchos de puerta, y los opcionales `probabilidad_principal` y `tiempo_cruce`, `None` por defecto), más el perfil de la escalera (`escalera`, que no viene de `[parametros]` sino de `[escalera]`). El menú de ajustes edita esos 19 más las 4 medidas del perfil: 23 campos.],
     [`NodeTemplate`, `ConnectionTemplate`], [`config.rs`], [Habitación o pasillo (un rectángulo, de donde salen su área $A$ y su centro) y conexión (puerta de ancho $W$ o paso con largo extra opcional) del grafo de la planta (#D(2)).],
     [`Person`], [`entitys.rs`], [La única entidad (@sec-modelo): planta, habitación inicial, retardo $R_i$, $d_P$, $d_E$, $p_"princ"$, salida, ruta, tiempo de escalera e instantes de llegada y salida.],
     [`Location`], [`entitys.rs`], [Dónde está la persona: reaccionando, en la cola común de su sala o de la calle (`InQueue`), en servicio en un canal (`InService`: cruza la puerta), andando sin canal (hacia una puerta, un paso o el centro del rellano), en escalera o fuera. Las variantes con inicio y fin guardan sus puntos para que la interfaz interpole su posición (`point_at`).],
     [`Server`], [`resources.rs`], [Servidor de una sala o de una puerta a la calle: cola común FIFO (`VecDeque`), sus canales (las puertas que la tocan) y los acumuladores de la cola (`QueueStats`: atendidos, esperas, cola máxima) (#D(12)).],
-    [`Door`], [`resources.rs`], [Canal de capacidad 1: ancho $W$, tiempo de cruce $s = 1/("1,03" dot W)$, quién lo ocupa (un solo indicador para los dos sentidos) y sus acumuladores (`DoorStats`: atendidos, tiempo ocupada, flujo medio). Puede ser interior o de la calle.],
-    [`Event`, `EventQueue`], [`resources.rs`], [Los cinco sucesos programados y la lista de sucesos (`BinaryHeap` ordenado por instante y, a igual instante, por orden de programación). El Inicio de servicio es condicional: no está en la lista, lo comprueba `dispatch`.],
+    [`Door`], [`resources.rs`], [Canal de capacidad 1: ancho $W$, tiempo de cruce $s = 1/("1,03" dot W)$ (o el `tiempo_cruce` fijo, si se da), quién lo ocupa (un solo indicador para los dos sentidos) y sus acumuladores (`DoorStats`: atendidos, tiempo ocupada, flujo medio). Puede ser interior o de la calle.],
+    [`Event`, `EventQueue`], [`resources.rs`], [Los cinco sucesos que viven en la lista (`ReactionEnd`, `LegEnd`, `NodeArrival`, `ServiceEnd` y `StreetArrival`) y la lista de sucesos (`BinaryHeap` ordenado por instante y, a igual instante, por orden de programación). Los demás sucesos de la Parte I no están en la lista; ver @tab-sucesos-codigo.],
     [`Building`], [`system.rs`], [Una réplica: posee plano, personas, puertas, servidores, ocupación de cada nodo, lista de sucesos, reloj, evacuados, $T_95$ y $T_100$.],
   ),
   caption: [Tipos principales del modelo.],
@@ -602,8 +604,8 @@ Las estructuras de la interfaz solo guardan estado de presentación (vista actua
 #let src-interfaz = (
   read("uml/interface.rs"),
   read("uml/hover.rs"),
-  read("uml/settings.rs"),
 ).join("\n\n")
+#let src-ajustes = read("uml/settings.rs")
 #let src-vistas = (
   read("uml/camera.rs"),
   read("uml/building3d.rs"),
@@ -612,8 +614,13 @@ Las estructuras de la interfaz solo guardan estado de presentación (vista actua
 
 #figure(
   source-diagram(src-interfaz, grammar: "rust", max-height: 14cm),
-  caption: [Diagrama de clases del bucle de la interfaz, las tarjetas y el menú de ajustes (`interface.rs`, `hover.rs`, `settings.rs`).],
+  caption: [Diagrama de clases del bucle de la interfaz y las tarjetas (`interface.rs`, `hover.rs`).],
 ) <fig-clases-interfaz>
+
+#figure(
+  source-diagram(src-ajustes, grammar: "rust", max-height: 10cm),
+  caption: [Diagrama de clases del menú de ajustes (`settings.rs`).],
+) <fig-clases-ajustes>
 
 #figure(
   source-diagram(src-vistas, grammar: "rust", max-height: 14cm),
@@ -677,32 +684,65 @@ La simulación *no usa ninguna librería de simulación de sucesos discretos*: l
     inset: 5pt,
     align: left + horizon,
     table.header([*Archivo (`code/src/`)*], [*Contenido*]),
-    [`main.rs`], [Punto de entrada: lee argumentos, carga el plano, lanza las réplicas, imprime el resumen, escribe el CSV y abre la ventana.],
+    [`main.rs`], [Punto de entrada: lee argumentos, carga el plano, lanza las réplicas, imprime el resumen (plantas, $N$ y personas por planta, réplicas y semilla), escribe el CSV y abre la ventana.],
     [`model/mod.rs`], [Declara los submódulos del modelo.],
-    [`model/config.rs`], [Lectura y validación de `edificio.toml`, parámetros por defecto, Dijkstra y rutas.],
+    [`model/config.rs`], [Lectura y validación de `edificio.toml`, población por planta, perfil de escalera por país, parámetros por defecto, Dijkstra y rutas.],
     [`model/entitys.rs`], [`Person`, `Location` (con `point_at` para interpolar), `ExitKind`, `Decision`, `QueueWait`.],
     [`model/resources.rs`], [`Server` (sala o calle con cola común y canales), `Door` (canal), sus estadísticas, `Event` y `EventQueue`.],
     [`model/system.rs`], [`Building`: inicio de la réplica, bucle de sucesos y muestreo de las distribuciones.],
     [`simulation.rs`], [`Simulation` (con instantáneas por segundo) y `run_headless`.],
-    [`result.rs`], [`SimulationResult` y escritura del CSV.],
+    [`result.rs`], [`SimulationResult` y escritura del CSV (incluidas la primera y la última salida y el $T_95$ de cada puerta a la calle).],
     [`interface.rs`], [Bucle de macroquad, controles de reproducción, vistas, línea de tiempo y panel de resultados.],
-    [`interface/building3d.rs`], [Vista 3D ortográfica del edificio con escaleras y puertas de la calle.],
+    [`interface/building3d.rs`], [Vista 3D ortográfica del edificio con escaleras y puertas de la calle; las losas se separan la altura entre plantas $h_p$ (no el recorrido $ell$).],
     [`interface/floor_graph.rs`], [Plano de una planta: paredes, puertas (en blanco si su canal está ocupado), la cola común dentro de cada sala, quien anda hacia su puerta o la está cruzando, y las colas de la calle.],
     [`interface/camera.rs`], [Posición de cámara, animación entre vistas, proyección y selección de planta.],
     [`interface/hover.rs`], [Qué hay bajo el puntero y las tarjetas de información con el cálculo paso a paso.],
-    [`interface/settings.rs`], [Menú de ajustes: edita los 17 campos de `Parameters` (agrupados por decisión), los valida con las mismas reglas que el TOML y vuelve a simular la réplica mostrada con la misma planta y semilla. No escribe ningún archivo.],
+    [`interface/settings.rs`], [Menú de ajustes: edita los 23 campos (los 19 parámetros de `Parameters`, con `probabilidad_principal` y `tiempo_cruce` opcionales, y las 4 medidas del perfil de escalera, más el país), agrupados por decisión, los valida con las mismas reglas que el TOML y vuelve a simular la réplica mostrada con la misma planta y semilla. No escribe ningún archivo.],
   ),
   caption: [Contenido de cada archivo del código.],
 )
 
+== Dónde se aplica la Parte I <sec-correspondencia>
+La @tab-correspondencia dice, para cada elemento y decisión de la Parte I, en qué punto del código se aplica.
+
+#figure(
+  text(size: 9pt, table(
+    columns: (auto, 1.2fr, 2fr),
+    inset: 4pt,
+    align: left + top,
+    table.header([*Decisión / elemento*], [*Dónde*], [*Cómo*]),
+    [#D(1) Datos del edificio y escalera], [`config.rs`: `Population`, `Pais`, `StairProfile`, `StairSection`; `system.rs`: `stair_time`], [Población por planta, anchos de puerta, perfil de país con sustituciones y $ell = n sqrt((h_p / n)^2 + H^2) + pi w$; $t_"esc" = f dot ell / v$.],
+    [#D(2) Planta como grafo], [`config.rs`: `NodeTemplate`, `ConnectionTemplate`], [Nodos rectangulares y conexiones en el centro de la pared común.],
+    [#D(3) Reparto inicial], [`Building::new`], [Habitación uniforme entre las de la planta.],
+    [#D(4), #D(5), #D(6) Retardo], [`reaction_distribution`], [Gamma de media `retardo_media` (101 s) y `retardo_k` (2,3).],
+    [#D(7) Camino más corto], [`config.rs`: Dijkstra, `route`], [Sobre los puntos de conexión; fija $d_P$, $d_E$ y la ruta.],
+    [#D(8) Velocidad en planta], [`walking_speed`], [Recta continua en 0,54 pers/m² con mínimo 0,1 m/s.],
+    [#D(9) Escalera], [`sample_stair_speed`], [Normal truncada por rechazo (`escalera_media` 0,51; `escalera_desviacion` 0,18; en $[0,07; 1,7]$), sin cola.],
+    [#D(10), #D(11) Elección de salida], [`main_exit_probability`], [Logística de $rho$; con `probabilidad_principal` (E3), constante. Sin penalización del 20 %.],
+    [#D(12) Sala servidor, puertas canales], [`resources.rs`: `Server`, `Door`; `dispatch`, `start_service`], [Cola común por sala; servicio $s = 1 / ("1,03" dot W)$ o `tiempo_cruce` (E4); andar hasta la puerta no ocupa canal.],
+    [#D(13), #D(14), #D(15), #D(16), #D(17), #D(18)], [—], [Omitidas o sustituidas: no tienen código.],
+    [Experimentos E1–E4], [`edificio.toml` y opciones], [E1: población por planta y $h_p$; E3: `probabilidad_principal`; E4: `retardo_media`/`retardo_k`, `[escalera]`, anchos y `tiempo_cruce`.],
+  )),
+  kind: table,
+  caption: [Aplicación de cada decisión de la Parte I en el código.],
+) <tab-correspondencia>
+
 == Explicación del código
 === Lectura y validación del edificio
-`FloorPlan::from_config` convierte la configuración leída del TOML en un plano validado. Comprueba, entre otras cosas, que hay al menos una planta y una réplica, que las habitaciones tienen tamaño positivo y nombres únicos, que hay como máximo una habitación de cada tipo de escalera y al menos una, que una puerta no lleva longitud y un paso no lleva ancho, que dos salas conectadas comparten un tramo de pared de largo positivo (su centro es el punto de la conexión, el mismo donde la interfaz dibuja la puerta) y que *toda habitación llega a alguna escalera*. De cada rectángulo salen el área, el centro y el dibujo de la sala. Los parámetros que el usuario no escribe toman los valores por defecto de `Parameters`. Lo mismo pasa con la escalera: lo que falte de $h_p$, $c$, $H$ y $w$ se toma del perfil del país (por ahora solo España), y con ello se calcula la longitud recorrida por planta $ell = n sqrt((h_p / n)^2 + H^2) + pi w$, con $n = ceil(h_p / c)$ (#D(1)).
+`FloorPlan::from_config` convierte la configuración leída del TOML en un plano validado. Comprueba, entre otras cosas, que hay al menos una planta y una réplica, que las habitaciones tienen tamaño positivo y nombres únicos, que hay como máximo una habitación de cada tipo de escalera y al menos una, que una puerta no lleva longitud y un paso no lleva ancho, que dos salas conectadas comparten un tramo de pared de largo positivo (su centro es el punto de la conexión, el mismo donde la interfaz dibuja la puerta) y que *toda habitación llega a alguna escalera*. De cada rectángulo salen el área, el centro y el dibujo de la sala. Los parámetros que el usuario no escribe toman los valores por defecto de `Parameters`. Las réplicas valen 40 si no se escriben (`DEFAULT_REPLICAS`, @sec-condiciones).
+
+*Población.* `personas_por_planta` es un entero o una lista con una cifra por planta (`Population`); la lista debe tener tantos valores como plantas, y $N$ es la suma (`FloorPlan::population`). El edificio de E1 se escribe `[78, 151, 87, 13]` ($N = 329$).
+
+*Escalera (#D(1)).* El perfil sale de la sección opcional `[escalera]`, que sustituye al antiguo campo `[edificio] altura`: `pais` (`"España"`, el único y el valor por defecto) da el perfil estándar ($c = "0,175"$ m, $H = "0,28"$ m, $w = 1$ m, $h_p = "3,5"$ m) y `altura_planta`, `contrahuella`, `huella` y `ancho` sustituyen a $h_p$, $c$, $H$ y $w$. Con el perfil resultante (`StairProfile`) se calcula la longitud recorrida por planta $ell = n sqrt((h_p / n)^2 + H^2) + pi w$, con $n = ceil(h_p / c)$ (`steps` y `length_per_floor`): con el perfil español, $n = 20$ y $ell approx "9,75"$ m. Las cuatro medidas deben ser positivas (`validate_params`: «El parámetro huella debe ser positivo»…). Para añadir un país, una variante de `Pais` y una rama en `Pais::standard`.
+
+*Parámetros opcionales (E3, E4).* En `[parametros]`, `probabilidad_principal` fija $p_"princ"$ en $[0, 1]$ en lugar de la logística (#D(10)), y `tiempo_cruce` fija el cruce $s$ de toda puerta en lugar de $1 / ("1,03" dot W)$ (#D(12)); sin ellos, el modelo es el de la Parte I. Sirven para E3 ($p_"princ" = 1$) y para el flujo alternativo de E4 ($s = "0,93"$ s).
+
+*Velocidad en escalera.* Por defecto `escalera_media` $= "0,51"$ y `escalera_desviacion` $= "0,18"$ (media armónica 0,44 m/s, #D(9)).
 
 Dijkstra trabaja sobre los puntos de conexión (el centro del tramo de pared común de dos salas), con rectas dentro de cada sala y 0 m al cruzar una puerta o el largo de un paso; el origen es el centro de la habitación y el destino, el centro del rellano. Así se obtienen $d_P$ y $d_E$ de cada persona (#D(7)).
 
 === Inicio de la réplica
-`Building::new` ejecuta el suceso _Inicio de la simulación_. Crea una puerta interior por cada conexión de tipo puerta de cada planta y una puerta a la calle por escalera; un servidor por sala de cada planta (mismo índice que su nodo global), con las puertas que la tocan como canales, y un servidor de un canal por cada puerta a la calle. Después recorre planta a planta y persona a persona sorteando *siempre en el mismo orden*: habitación (uniforme), retardo (Gamma), un uniforme para la salida (solo si ambas escaleras son accesibles) y velocidad en escalera (Normal truncada por rechazo). La velocidad en escalera se sortea siempre, aunque la persona esté en la planta baja (allí $t_"esc" = 0$), para que el consumo de números aleatorios no dependa de la planta. La ruta y la salida se fijan aquí y no al acabar el retardo: la geometría no cambia durante la réplica, así que el resultado es estadísticamente equivalente. Con eso fija el tiempo de escalera $t_"esc" = f dot ell / v$ y programa un _Fin de reacción_ por persona. Como los sucesos posteriores no consumen azar, la misma semilla reproduce la misma réplica; la réplica $i$ usa la semilla base más $i$.
+`Building::new` ejecuta el suceso _Inicio de la simulación_. Crea una puerta interior por cada conexión de tipo puerta de cada planta y una puerta a la calle por escalera; un servidor por sala de cada planta (mismo índice que su nodo global), con las puertas que la tocan como canales, y un servidor de un canal por cada puerta a la calle. Después recorre planta a planta y, en cada una, tantas personas como indique `people_per_floor[planta]`, sorteando *siempre en el mismo orden*: habitación (uniforme), retardo (Gamma), un uniforme para la salida (solo si ambas escaleras son accesibles) y velocidad en escalera (Normal truncada por rechazo). La velocidad en escalera se sortea siempre, aunque la persona esté en la planta baja (allí $t_"esc" = 0$), para que el consumo de números aleatorios no dependa de la planta. La ruta y la salida se fijan aquí y no al acabar el retardo: la geometría no cambia durante la réplica, así que el resultado es estadísticamente equivalente. Con eso fija el tiempo de escalera $t_"esc" = f dot ell / v$ y programa un _Fin de reacción_ por persona. Como los sucesos posteriores no consumen azar, la misma semilla reproduce la misma réplica; la réplica $i$ usa la semilla base más $i$.
 
 La probabilidad de elegir la principal sale de `main_exit_probability` (#D(10)), con cuatro casos límite que se ven en pantalla:
 
@@ -717,6 +757,7 @@ La probabilidad de elegir la principal sale de `main_exit_probability` (#D(10)),
     [$d_E = 0$], [0], [Ya está en la de emergencia: la tarjeta muestra «EMERGENCIA 100 %».],
     [Solo una escalera accesible], [1 ó 0], [No se sortea la salida.],
     [Ninguno de los anteriores], [Logística de $rho = d_E / d_P$], [#D(10).],
+    [`probabilidad_principal` fijada], [El valor fijado], [E3: sustituye a todo lo anterior (`main_exit_probability` lo devuelve antes de mirar las distancias). Con 1 o 0 todos van a una salida; la ruta y $p_"princ"$ guardada en la persona son las del valor fijo.],
   ),
   caption: [Cálculo de $p_"princ"$ según las distancias a cada salida.],
 )
@@ -724,7 +765,7 @@ La probabilidad de elegir la principal sale de `main_exit_probability` (#D(10)),
 Un $d_E = 0$ solo puede darse si el centro de la habitación coincide con el del rellano y el trayecto no tiene largo; no significa que la persona esté _dentro_ de la escalera (solo se colocan personas en habitaciones). La tarjeta de la persona 23 que motivó este apartado salió con el modelo anterior, donde la distancia era solo la suma de longitudes de conexión y una habitación unida a la escalera únicamente por puertas (0 m) tenía distancia 0. Tanto $d_P$, $d_E$ y $p_"princ"$ como la salida elegida se fijan en $t = 0$ y siguen en la tarjeta cuando la persona ya ha salido («Planta: fuera»).
 
 === Sucesos
-`Building::handle` despacha cada suceso de la lista. Hay una correspondencia directa con la @tab-sucesos; el Inicio de servicio, que es condicional, no está en la lista: lo comprueba `dispatch` cada vez que alguien entra en una cola o queda libre un canal.
+`Building::handle` despacha cada suceso de la lista. La Parte I define nueve tipos de sucesos (@tab-sucesos) y el código los reparte así: cinco están en la lista de sucesos (`Event`); el *Inicio de la simulación* es `Building::new`; el *Inicio de servicio*, condicional, lo comprueba `dispatch` cada vez que alguien entra en una cola o queda libre un canal; y la *Marca de $T_95$* y el *Fin de la simulación* son condiciones que `service_end` comprueba al evacuar a cada persona (evacuados $= ceil("0,95" dot N)$, con `t95_rank`, y evacuados $= N$), sin entrada propia en la lista.
 
 #figure(
   table(
@@ -732,28 +773,30 @@ Un $d_E = 0$ solo puede darse si el centro de la habitación coincide con el del
     inset: 5pt,
     align: left + horizon,
     table.header([*Suceso del modelo*], [*Código*], [*Qué hace en el código*]),
+    [Inicio de la simulación], [`Building::new`], [Crea personas, puertas y servidores y programa un `ReactionEnd` por persona (ver «Inicio de la réplica»).],
     [Fin de reacción], [`ReactionEnd` $->$ `ready`], [La persona sale desde el centro de su habitación y anda sin canal hasta su primera conexión.],
     [Fin de tramo], [`LegEnd` $->$ `leg_end`], [Fin de un tramo sin canal: ante una puerta entra en la cola común (`join_queue`); ante un paso, lo cruza en $"largo" / v(D)$ y programa `NodeArrival`; en el centro del rellano empieza a bajar.],
     [Llegada a nodo], [`NodeArrival` $->$ `ready`], [Actualiza la ocupación del nodo que deja y del que ocupa y pone a la persona a andar desde el punto de entrada hasta su siguiente conexión o el centro del rellano.],
-    [Inicio de servicio], [`dispatch` $->$ `start_service`], [Recorre la cola común en orden y atiende a cada persona cuya puerta de ruta esté libre (`route_door`); ocupa el canal $s$ y programa `ServiceEnd`.],
+    [Inicio de servicio], [`dispatch` $->$ `start_service`], [Recorre la cola común en orden y atiende a cada persona cuya puerta de ruta esté libre (`route_door`); ocupa el canal $s$ ($= 1 / ("1,03" dot W)$ o `tiempo_cruce`; andar hasta la puerta no ocupa el canal) y programa `ServiceEnd`.],
     [Fin de servicio], [`ServiceEnd` $->$ `service_end`], [Libera el canal. Si es interior, programa la llegada al nodo del otro lado y llama a `dispatch` en la sala que dejó y en la del otro lado; si es de la calle, anota $t_"sal"$, suma un evacuado, marca $T_95$ y $T_100$ y atiende la cola de la calle.],
+    [Marca de $T_95$ y Fin de la simulación], [`service_end` (puerta a la calle)], [Condiciones, no entradas de la lista: al evacuar a la persona número $ceil("0,95" dot N)$ guarda $T_95$ y al evacuar a la $N$-ésima guarda $T_100$; la réplica acaba al vaciarse la lista.],
     [Llegada a la puerta de la calle], [`StreetArrival`], [Anota $t_"ll"$ (y la llegada a la escalera si no está en planta baja) y pone a la persona en la cola común de la calle (`join_queue`).],
   ),
   caption: [Sucesos del modelo y las funciones que los implementan.],
-)
+) <tab-sucesos-codigo>
 
 Cada persona, al llegar a una sala (o al acabar su retardo), pasa por `ready`: anda en línea recta, sin canal, hasta su siguiente conexión a $v(D)$, con la densidad de ese nodo al empezar el tramo (#D(8)). Al acabar el tramo (`leg_end`), si es una puerta, `join_queue` la pone al final de la cola común (`Location::InQueue`, junto a la puerta) y llama a `dispatch`; si es un paso, cruza el largo. Si ya no le quedan conexiones está en el rellano de su escalera: anda sin canal hasta el centro y, en `leg_end`, se programa un `StreetArrival` en el reloj más $t_"esc"$ (#D(9)).
 
 `dispatch` recorre la cola del servidor en orden: para cada persona busca su puerta de ruta (`route_door`) y, si está libre, la saca de la cola y llama a `start_service`; si está ocupada pasa a la siguiente sin cambiar su puesto. Así nunca hay más de $c$ personas en servicio en una sala, y tras cada llamada nadie espera con su puerta libre. `start_service` anota la espera (el instante de inicio menos el de entrada en la cola) en la persona y en los acumuladores del servidor, ocupa el canal y deja a la persona en `Location::InService` hasta reloj $+ s$ (#D(12)). `service_end` libera el canal, suma la persona y el tiempo ocupado a la puerta y vuelve a llamar a `dispatch` en las dos salas que une (primero la que se deja), porque la puerta es canal de las dos según el sentido.
 
-$T_95$ y $T_100$ no detienen la réplica: se anotan cuando el número de evacuados llega a $ceil("0,95" dot N)$ y a $N$, y el bucle termina al vaciarse la lista de sucesos.
+$T_95$ y $T_100$ no detienen la réplica: se anotan cuando el número de evacuados llega a $ceil("0,95" dot N)$ y a $N$ (siempre con la población total, aunque cada planta tenga una cifra distinta), y el bucle termina al vaciarse la lista de sucesos.
 
 === Simulación, resultados e interfaz
 `Simulation::step` avanza el reloj un segundo con `advance_to` y guarda una instantánea (estado de cada persona, atendidos por puerta y la cola común de cada servidor en orden) hasta que la réplica termina. `run_headless` hace lo mismo sin instantáneas; una prueba comprueba que ambas dan los mismos tiempos de salida.
 
-`SimulationResult::from_building` calcula, por réplica, $T_95$, $T_100$, los tiempos medios de evacuación, reacción y espera, y por cada puerta de la calle los evacuados, su porcentaje, la espera media y máxima en su cola, la cola máxima y el flujo medio, además de los datos de cada escalera. Para cada sala con puertas (`RoomResult`, nombrada «P\<planta\> \<sala\>») da los atendidos, la cola común máxima y la espera media y máxima; para cada puerta interior (`DoorResult`), las personas que la cruzaron, el tiempo ocupada y el flujo medio. Se escriben en `resultados.csv` con columnas `replica,metrica,elemento,valor` (filas `cola_maxima_sala`, `espera_media_sala_s`, `atendidos_puerta`, `tiempo_ocupada_puerta_s`…), más las filas `media` con la media de $T_95$ y $T_100$ entre réplicas. El resumen por consola añade las tres salas con mayor cola común de cada réplica, y el panel de resultados, las ocho salas con mayor cola y las seis puertas interiores más usadas.
+`SimulationResult::from_building` calcula, por réplica, $T_95$, $T_100$, los tiempos medios de evacuación, reacción y espera, y por cada puerta de la calle los evacuados, su porcentaje, la espera media y máxima en su cola, la cola máxima, el flujo medio, el instante de su primera y de su última salida y su $T_95$ propio (persona $ceil("0,95" n)$ de las $n$ que salieron por ella; vacío si nadie), además de los datos de cada escalera. Para cada sala con puertas (`RoomResult`, nombrada «P\<planta\> \<sala\>») da los atendidos, la cola común máxima y la espera media y máxima; para cada puerta interior (`DoorResult`), las personas que la cruzaron, el tiempo ocupada y el flujo medio. Se escriben en `resultados.csv` con columnas `replica,metrica,elemento,valor` (filas `cola_maxima_sala`, `espera_media_sala_s`, `atendidos_puerta`, `tiempo_ocupada_puerta_s`…; y, por puerta a la calle, `primera_salida_s`, `ultima_salida_s` y `t95_puerta_s`), más las filas `media` con la media de $T_95$ y $T_100$ entre réplicas. El resumen por consola añade las tres salas con mayor cola común de cada réplica, y el panel de resultados, las ocho salas con mayor cola y las seis puertas interiores más usadas.
 
-La interfaz reproduce las instantáneas de la réplica 0 a 0,5×, 1×, 2× o 4×. Hay dos vistas: el edificio completo en 3D y el plano de una planta (clic en la planta o su número; Esc vuelve). En el plano, cada sala dibuja dentro su cola común empezando por la cabeza (amarillo; en ocre quienes aún reaccionan) y junto a su nombre el tamaño de la cola; quien está cruzando una puerta va en blanco, y la puerta también se pinta en blanco mientras su canal está ocupado. Al pasar el ratón sobre una persona, sala o puerta aparece una tarjeta con las fórmulas del modelo ya evaluadas: la de la sala muestra sus puertas ($W$ y $s$) y su cola común con los canales ocupados ($x \/ c$); la de la persona, «En cola de «sala»» o «en servicio» junto a la siguiente puerta, su espera acumulada y, con los números, su tiempo de tramo $d / v(D)$ y su tiempo de cruce $1 / ("1,03" dot W)$; la tecla H activa los textos de ayuda que explican cada cálculo. Un menú de ajustes (`settings.rs`) permite editar los 17 parámetros de `Parameters`: al aplicar se validan con las reglas del TOML (`FloorPlan::with_params`) y se vuelve a simular la réplica mostrada con la misma planta y semilla, sin escribir ningún archivo. Es la tarjeta de la que salió el caso de la persona 23 descrito arriba.
+La interfaz reproduce las instantáneas de la réplica 0 a 0,5×, 1×, 2× o 4×. Hay dos vistas: el edificio completo en 3D y el plano de una planta (clic en la planta o su número; Esc vuelve). En el plano, cada sala dibuja dentro su cola común empezando por la cabeza (amarillo; en ocre quienes aún reaccionan) y junto a su nombre el tamaño de la cola; quien está cruzando una puerta va en blanco, y la puerta también se pinta en blanco mientras su canal está ocupado. Al pasar el ratón sobre una persona, sala o puerta aparece una tarjeta con las fórmulas del modelo ya evaluadas: la de la sala muestra sus puertas ($W$ y $s$) y su cola común con los canales ocupados ($x \/ c$); la de la persona, «En cola de «sala»» o «en servicio» junto a la siguiente puerta, su espera acumulada y, con los números, su tiempo de tramo $d / v(D)$ y su tiempo de cruce $1 / ("1,03" dot W)$ (o el `tiempo_cruce` fijo); la de la escalera desglosa $ell$ y $n$ con el perfil efectivo; la tecla H activa los textos de ayuda que explican cada cálculo. La vista 3D separa las losas la altura entre plantas $h_p$ del perfil, no el recorrido $ell$. Un menú de ajustes (`settings.rs`) permite editar los 19 parámetros de `Parameters` y las cuatro medidas del perfil de escalera ($h_p$, $c$, $H$ y $w$), agrupados en seis bloques por decisión; `probabilidad_principal` y `tiempo_cruce` admiten «auto» o vacío (`None`: logística y $1 / ("1,03" dot W)$), y un selector de país (`SettingsForm::set_country`) repone las cuatro medidas al estándar de ese país sin tocar el resto. Al aplicar se validan con las reglas del TOML (`FloorPlan::with_params`) y se vuelve a simular la réplica mostrada con la misma planta y semilla, sin escribir ningún archivo. Es la tarjeta de la que salió el caso de la persona 23 descrito arriba.
 
 == Compilación y ejecución
 Desde `code/`:
@@ -774,41 +817,126 @@ typst compile --root . docs/main.typ
 ```
 
 == Ejecuciones realizadas
-#pendiente[Se rellenará cuando se fije el edificio de prueba y las réplicas (ver @sec-experimentos).]
+Los experimentos de @sec-experimentos están en `experiments/`, y cada carpeta tiene su `run.sh` (compila `code/`, simula, y `summarize.py` escribe `resumen.csv` y `resumen.md`) y su `README.md` con los datos de partida. Todos usan 40 réplicas por configuración, semilla base 2026 (la réplica $i$ usa 2026 $+ i$) y el modelo final tal cual; el $T_95$ y su intervalo de confianza del 95 % (t de Student) salen de las 40 réplicas.
+
+- *E1, E3 y E4* (`experiments/e1/run.sh`, 12 escenarios sobre `bloco_a.toml`): el retardo del modelo (media 101 s, E1 a) y el de 30 s (E1 b); E3 con `probabilidad_principal = 1`; y E4 variando de uno en uno el retardo medio (141 s), $k$ (1,5 y 4), el perfil de escalera, $h_p$ (3,0 y 4,5 m), el ancho de las puertas sin ancho propio (0,8 y 1,2 m) y `tiempo_cruce = 0,93`. Cada escenario se aparta de la base E1 a en un solo valor.
+- *E2* (`experiments/e2/run.sh`): una simulación por escalera (4A, 4B, 5A, 5B, 8N y 8S), con `probabilidad_principal = 1` y `retardo_media` igual a la media de la Weibull de entrada a esa escalera (tabla 18 del NIST: 147,49; 112,45; 173,01; 151,04; 208,61 y 148,12 s), con el $k = "2,3"$ del modelo.
+
+*Qué se digitalizó y qué se supuso.* No hay planos acotados de ninguno de los dos estudios, así que los datos de entrada son una aproximación nuestra:
+- *Bloco A (E1).* El plano se digitalizó a ojo de la figura 3 del artículo y se escaló con un factor uniforme para que las salas sumen 1.133 m² por planta alta (tabla 1). Una sola planta tipo (la segunda) hace de las cuatro plantas, aunque la baja real tiene 1.945 m² y un auditorio. Hay 22 salas, y las personas se reparten por las habitaciones en proporción a su área. Se usan los anchos de la tabla 2 (puertas de escalera 1,40 m; salidas de 2,00 m la principal y 1,65 m la de emergencia) y la población [78, 151, 87, 13]; las puertas de aula miden 1,00 m, un valor supuesto porque el artículo no lo da, y $h_p = 11,20 / 3 approx "3,73"$ m con el perfil español. La escalera 1 es la principal (la usó el 78,1 % de la población) y la 2, la de emergencia. No se modelan el auditorio, los ascensores, los accesos secundarios, la persona en silla de ruedas ni el personal de coordinación.
+- *Edificios del NIST (E2).* Cada escalera se simula como un edificio aparte, con la población y la altura de las plantas que recorre (tabla 4 y apéndice A del NIST; alturas uniformes de 3,60; 3,96 y 3,24 m a 0,18 m por peldaño, con las medidas de huella y ancho de cada edificio). El NIST no da la población por planta: se reparte por igual entre las plantas ocupadas. La planta tipo es supuesta (dos rellanos, un pasillo y siete despachos, la del `code/edificio.toml`), no la real. No se modelan el vestíbulo de la planta 2 de 4A, las plantas de configuración especial junto a la salida ni los pasillos de transferencia; la salida a la calle está en el rellano de la planta de salida. La sensibilidad opcional (retardo de 230 s, otras $k$) no se ha hecho.
+- *Perfil estadounidense (E4).* El código solo tiene el perfil de España, así que el «estadounidense» se prueba sobreescribiendo `contrahuella = 0,178`, `huella = 0,279` y `ancho = 1,12`.
+
+*Límites.* Los resultados dependen de planos supuestos: sirven para ver si el ensamblaje se acerca a la realidad y qué piezas pesan, no para validarlo con precisión. El artículo de E1 no publica $T_95$, y el simulacro fue un único ensayo (sin intervalo de confianza), con un movimiento previo de unos 30 s.
 
 == Resultados
-Salida real de `cargo run --release -- --sin-interfaz` con el edificio de ejemplo (`code/edificio.toml`: 5 plantas de 30 personas, 10 réplicas, semilla base 2026), ya con la sala como servidor con cola común (#D(12)). «Principal» es el porcentaje de personas que salió por la puerta a la calle principal y «Cola máx.», la mayor cola común de una sala en la réplica.
+Todo sale de `experiments/e1/resumen.md` y `experiments/e2/resumen.md`. Los intervalos son los del 95 % con 40 réplicas; el error de una tabla es el del modelo frente a la referencia, en %.
+
+=== E1: Bloco A frente al simulacro y a Pathfinder
+La @tab-e1 reúne $T_95$, $T_100$, el reparto entre salidas y el instante de la primera y la última persona por cada una; la @tab-e1-err, el error frente al simulacro.
 
 #figure(
-  table(
-    columns: (auto, auto, auto, auto, auto, 1fr),
-    inset: 5pt,
-    align: (center, right, right, right, right, left),
-    table.header([*Réplica*], [*$T_95$ (s)*], [*$T_100$ (s)*], [*Principal*], [*Espera media en colas (s)*], [*Cola máx. (sala)*]),
-    [0], [251,74], [389,36], [61,3 %], [7,40], [6 (P0 Pasillo)],
-    [1], [236,29], [337,44], [64,7 %], [11,47], [6 (P3 Pasillo)],
-    [2], [272,68], [387,25], [62,0 %], [7,32], [6 (P1 Pasillo)],
-    [3], [267,21], [311,85], [64,0 %], [9,67], [7 (P2 Pasillo)],
-    [4], [293,64], [389,10], [65,3 %], [13,79], [10 (P2 Pasillo)],
-    [5], [268,62], [409,73], [70,0 %], [11,09], [8 (P4 Pasillo)],
-    [6], [259,17], [386,87], [72,7 %], [17,86], [10 (P1 Pasillo)],
-    [7], [269,86], [347,62], [64,0 %], [9,58], [7 (P1 Pasillo)],
-    [8], [278,83], [464,72], [67,3 %], [12,69], [9 (P2 Pasillo)],
-    [9], [262,93], [340,76], [56,0 %], [7,08], [7 (P1 Pasillo)],
-    [*Media*], [*266,10*], [*376,47*], [*64,7 %*], [*10,80*], [*7,6*],
-  ),
-  caption: [Resultados de las 10 réplicas del edificio de ejemplo.],
-) <tab-resultados>
+  text(size: 8pt, table(
+    columns: (auto,) * 11,
+    inset: 4pt,
+    align: (left,) + (right,) * 10,
+    table.header([*Escenario*], [*$T_95$ (s)*], [*$T_100$ (s)*], [*% princ.*], [*% emerg.*], [*1.ª princ. (s)*], [*1.ª emerg. (s)*], [*Últ. princ. (s)*], [*Últ. emerg. (s)*], [*$T_95$ princ. (s)*], [*$T_95$ emerg. (s)*]),
+    [(a) retardo 101 s], [283,7 ± 4,2], [464,4 ± 20,6], [65,4 ± 0,8], [34,6 ± 0,8], [30,5 ± 2,6], [33,6 ± 2,4], [448,6 ± 21,2], [416,5 ± 17,6], [284,6 ± 5,6], [286,4 ± 7,6],
+    [(b) retardo 30 s], [138,2 ± 1,5], [267,0 ± 21,5], [65,4 ± 0,8], [34,6 ± 0,8], [18,4 ± 1,3], [20,8 ± 1,0], [251,2 ± 23,0], [208,1 ± 15,0], [140,0 ± 2,1], [135,2 ± 3,7],
+    [Simulacro], [—], [173], [78,1], [21,9], [19], [33], [173], [127], [—], [—],
+    [Pathfinder], [—], [146,2], [59,9], [40,1], [—], [—], [146,2], [94,7], [—], [—],
+  )),
+  kind: table,
+  caption: [E1: modelo (media ± IC 95 %, 40 réplicas) frente al simulacro y a Pathfinder (Gasparetto et al., tablas 4, 5 y 7). El artículo no da $T_95$.],
+) <tab-e1>
 
-*Estos resultados son anteriores al ajuste de la velocidad en escalera (#D(9)) y hay que repetirlos.*
+#figure(
+  text(size: 8pt, table(
+    columns: (auto,) * 8,
+    inset: 4pt,
+    align: (left,) + (right,) * 7,
+    table.header([*Escenario*], [*$T_100$ (s)*], [*1.ª princ. (s)*], [*1.ª emerg. (s)*], [*Últ. princ. (s)*], [*Últ. emerg. (s)*], [*% princ.*], [*$T_100$ frente a Pathfinder*]),
+    [(a) retardo 101 s], [464,4 (+168,5 %)], [30,5 (+60,6 %)], [33,6 (+1,9 %)], [448,6 (+159,3 %)], [416,5 (+228,0 %)], [65,4 (−16,2 %)], [+217,7 %],
+    [(b) retardo 30 s], [267,0 (+54,4 %)], [18,4 (−3,0 %)], [20,8 (−37,1 %)], [251,2 (+45,2 %)], [208,1 (+63,9 %)], [65,4 (−16,2 %)], [+82,7 %],
+  )),
+  kind: table,
+  caption: [E1: valor del modelo y, entre paréntesis, error frente al simulacro (173 s de duración; 19 y 33 s de primera salida; 173 y 127 s de última; 78,1 % por la principal). La última columna es el error de $T_100$ frente a Pathfinder (146,2 s).],
+) <tab-e1-err>
 
-Las colas largas están en los pasillos: cada pasillo reúne a la gente de sus nueve puertas, y quien está en él solo sale por una de las dos de los rellanos. En los despachos la cola común no pasa de 2 personas. Las puertas a la calle apenas forman cola (máximo 6 personas): la escalera ya espacia las llegadas.
+=== E2: edificios del NIST
+#figure(
+  text(size: 9pt, table(
+    columns: (auto,) * 8,
+    inset: 4pt,
+    align: (left, right, right, right, right, center, right, right),
+    table.header([*Escalera*], [*$T_95$ simulado (s)*], [*Mín.–máx. (s)*], [*$T_95$ medido (s)*], [*Error*], [*±17 %*], [*Rango NIST (s)*], [*1.ª salida (s)*]),
+    [4A], [789,0 ± 16,2], [668,5–928,8], [564], [+39,9 %], [no], [474–608], [66,6],
+    [4B], [763,4 ± 16,5], [670,9–870,7], [631], [+21,0 %], [no], [561–601], [54,4],
+    [5A], [607,4 ± 8,3], [562,8–669,9], [601], [+1,1 %], [sí], [610–643], [56,0],
+    [5B], [562,0 ± 8,1], [520,4–612,8], [587], [−4,3 %], [sí], [524–558], [54,6],
+    [8N], [1092,7 ± 11,0], [1041,9–1183,7], [1043], [+4,8 %], [sí], [1139–1189], [66,7],
+    [8S], [1007,9 ± 16,3], [931,4–1151,3], [922], [+9,3 %], [sí], [882–920], [60,4],
+  )),
+  kind: table,
+  caption: [E2: $T_95$ por escalera (media ± IC 95 % de 40 réplicas) frente al medido en el simulacro (tabla 19 del NIST) y al rango de las 40 simulaciones del propio NIST (EvacuatioNZ).],
+) <tab-e2>
+
+=== E3: todos por la salida principal
+Con $p_"princ" = 1$ sobre el edificio de E1, $T_95$ pasa de 283,7 ± 4,2 s a 289,8 ± 4,0 s (+6,1 s, *+2,1 %*) y $T_100$ de 464,4 ± 20,6 s a 472,8 ± 20,2 s.
+
+=== E4: sensibilidad
+#figure(
+  text(size: 9pt, table(
+    columns: (1.8fr, auto, auto, auto),
+    inset: 4pt,
+    align: (left, right, right, right),
+    table.header([*Cambio sobre la base (E1 a)*], [*$T_95$ (s)*], [*Cambio (s)*], [*Cambio (%)*]),
+    [Base: retardo 101 s, $k = "2,3"$, perfil español, $h_p approx "3,73"$ m], [283,7 ± 4,2], [—], [—],
+    [Retardo medio 141 s], [372,6 ± 5,7], [+88,8], [+31,3 %],
+    [$k = "1,5"$ del retardo], [318,4 ± 6,1], [+34,7], [+12,2 %],
+    [$k = 4$ del retardo], [253,2 ± 2,6], [−30,5], [−10,7 %],
+    [Perfil estadounidense (contrahuella 0,178; huella 0,279; ancho 1,12 m)], [284,1 ± 4,2], [+0,4], [+0,1 %],
+    [$h_p = "3,0"$ m], [279,0 ± 4,1], [−4,7], [−1,6 %],
+    [$h_p = "4,5"$ m], [288,7 ± 4,2], [+5,0], [+1,7 %],
+    [Puertas sin ancho propio de 0,8 m], [284,0 ± 4,2], [+0,2], [+0,1 %],
+    [Puertas sin ancho propio de 1,2 m], [283,6 ± 4,2], [−0,2], [−0,1 %],
+    [Cruce fijo de 0,93 s], [284,4 ± 4,2], [+0,7], [+0,2 %],
+  )),
+  kind: table,
+  caption: [E4: $T_95$ al cambiar un solo parámetro respecto a la base. La base usa puertas de aula de 1,0 m, así que 0,8 y 1,2 m la acotan.],
+) <tab-e4>
 
 == Comparación con el estudio
-#pendiente[Comparación de $T_95$ con el NIST (@sec-pregunta); depende de las ejecuciones y los resultados.]
+Aplicamos la regla de diagnóstico de @sec-experimentos: el reparto entre salidas apunta a la elección de salida, los primeros en salir al retardo y la duración total al movimiento. Lo que no sale directamente de las tablas está marcado como hipótesis.
+
+*E1 (@tab-e1, @tab-e1-err).*
+- *Duración total: demasiado larga.* Con el retardo del modelo, $T_100$ es de 464,4 s frente a 173 s del simulacro (+168,5 %) y 146,2 s de Pathfinder. Con retardo de 30 s baja a 267,0 s, y aun así queda un 54,4 % por encima. La última persona sale mucho después que en el simulacro (448,6 y 416,5 s frente a 173 y 127 s). Con el retardo del modelo, esa cola está dominada por el retardo: E4 lo confirma (el retardo medio es lo que más mueve $T_95$) y la Gamma con $k = "2,3"$ ya la considerábamos una cota alta de la dispersión (@sec-limitaciones). Con retardo 30 s sigue sobrando tiempo; no podemos decir cuánto de ese exceso viene de la cola del retardo y cuánto de lo supuesto en el plano.
+- *Primeros en salir.* Con retardo 30 s salen a los 18,4 s por la principal (simulacro: 19 s) y a los 20,8 s por la de emergencia (33 s). Con retardo 101 s, a los 30,5 y 33,6 s. Como la primera persona depende del retardo más corto sorteado y de su camino, no discrimina bien entre las dos medias de retardo.
+- *Reparto entre salidas.* El 65,4 % usa la principal frente al 78,1 % del simulacro (−16,2 %); queda más cerca del 59,9 % de Pathfinder (+9,2 %). Es el mismo con retardo 101 y 30 s: se sortea en $t = 0$ con la logística de $rho$ y no depende del retardo. La diferencia apunta a la elección de salida: la logística sale de oficinas de una o dos plantas y de solo tres puntos (@sec-limitaciones), y además nuestro plano es una digitalización aproximada.
+
+*E3.* $T_95$ sube un 2,1 % (289,8 frente a 283,7 s), no el ≈ 20 % que esperábamos si el modelo era coherente con Sagun sin penalización (#D(11)): la expectativa *no se cumple*. En la base, las dos puertas tienen un $T_95$ casi igual (284,6 y 286,4 s), y E4 muestra que el ancho de las puertas, el cruce fijo, $h_p$ y el perfil de escalera casi no mueven $T_95$ (de −1,6 % a +1,7 %). Hipótesis, sin contrastar con otro edificio: en este edificio las puertas y la escalera no son el cuello de botella y sí lo es el retardo, así que juntar a todos en una escalera casi no lo alarga.
+
+*E2 (@tab-e2).* 4 de las 6 escaleras caen dentro del ±17 %: 5A (+1,1 %), 5B (−4,3 %), 8N (+4,8 %) y 8S (+9,3 %). Las dos del edificio 4 se pasan: 4A en +39,9 % y 4B en +21,0 %, y el mínimo de las 40 réplicas de cada una (668,5 y 670,9 s) ya supera el $T_95$ medido. Ninguna media simulada cae dentro del rango de las simulaciones del NIST (en 5A, 607,4 s frente a 610–643 s, queda muy cerca). Hipótesis: en el edificio 4 no se modelan el vestíbulo de 4A ni las plantas de 30 peldaños junto a la salida, y el reparto uniforme de la población es nuestro; no lo hemos probado. La sensibilidad al retardo de cada escalera (retardo de 230 s, otras $k$) no se ha hecho.
+
+*E4 (@tab-e4).* Con diferencia, lo que más mueve $T_95$ es el retardo: la media de 141 s lo sube un 31,3 %, y $k$ lo cambia un +12,2 % ($k = "1,5"$, más disperso) y un −10,7 % ($k = 4$). El perfil de escalera (+0,1 %), $h_p$ (−1,6 % y +1,7 %), el ancho de las puertas (±0,1 %) y el cruce fijo (+0,2 %) casi no cambian nada, dentro del intervalo de confianza de la base (±4,2 s).
 
 
 = Conclusiones y trabajo futuro
+*Pregunta principal (@sec-pregunta).* ¿Puede un simulador construido a partir de varias fuentes determinar de forma realista el tiempo de salida? Con lo medido, *solo en parte*:
+- En edificios altos (E2), $T_95$ está dentro del ±17 % del NIST en 4 de 6 escaleras, con la planta supuesta y sin conocer la población por planta. Es el listón de las simulaciones del propio NIST, pero se pasa en las dos escaleras del edificio 4 (+39,9 % y +21,0 %).
+- En el edificio bajo (E1), la duración total es demasiado larga frente al simulacro (464 s frente a 173 s; 267 s con retardo 30 s) y el reparto entre salidas se aparta (65,4 % frente a 78,1 %). Lo primero señala al movimiento y al retardo, y lo segundo a la elección de salida (hipótesis, @sec-limitaciones).
+- E3 no reproduce el +20 % de Sagun (+2,1 %).
+- E4 dice que el modelo depende sobre todo del retardo (media y $k$), y casi nada de la escalera, la altura, el ancho de las puertas o el tiempo de cruce.
+
+No hemos probado que el ensamblaje de fuentes sea coherente: los experimentos solo lo confirman en parte y se apoyan en planos y poblaciones supuestos.
+
+*Trabajo futuro.*
+- Contrastar la cola del retardo (Gamma con $k = "2,3"$, media 101 s) con otro edificio, por ser lo que más pesa en $T_95$ y en la duración total.
+- Revisar la elección de salida con el reparto de E1 y con más oficinas.
+- Repetir E2 con la sensibilidad al retardo de cada escalera y modelando el vestíbulo y las plantas especiales del edificio 4.
+- Usar planos acotados en lugar de digitalizados a ojo.
+- Añadir más países además de España: el perfil estadounidense de E4 es hoy un override.
+
 
 #bibliography("bibliografia.yml", title: "Referencias", style: "chicago-notes")
 

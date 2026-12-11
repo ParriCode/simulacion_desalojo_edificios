@@ -9,10 +9,17 @@ impl ExitKind {
 #[layout(level = 2, order = 0)]
 pub enum Location {
     Reacting { node: usize },
-    DoorQueue { door: usize, node: Option<usize> },
-    Crossing {
+    InQueue {
+        server: usize,
+        node: Option<usize>,
+        at: Point,
+    },
+    InService {
         door: usize,
         node: Option<usize>,
+        from: Point,
+        to: Point,
+        speed: f64,
         start: f64,
         end: f64,
     },
@@ -30,6 +37,9 @@ pub enum Location {
         end: f64,
     },
     Outside,
+}
+impl Location {
+    pub fn point_at(&self, time: f64) -> Option<Point> {}
 }
 #[layout(level = 3, order = 1)]
 pub struct Decision {

@@ -43,12 +43,48 @@ pub struct ConnectionSpec {
 #[layout(level = 1, order = 0)]
 pub struct BuildingSection {
     pub plantas: usize,
-    pub personas_por_planta: usize,
-    pub altura: f64,
+    pub personas_por_planta: Population,
     pub semilla: Option<u64>,
     pub replicas: usize,
 }
-fn one() -> usize {}
+pub const DEFAULT_REPLICAS: usize = 40;
+fn default_replicas() -> usize {}
+pub enum Population {
+    Uniform(usize),
+    PerFloor(Vec<usize>),
+}
+impl Population {
+    pub fn per_floor(&self, floors: usize) -> Result<Vec<usize>, String> {}
+}
+pub enum Pais {
+    Espana,
+}
+impl Pais {
+    pub const ALL: [Pais; 1] = [Pais::Espana];
+    pub fn label(self) -> &'static str {}
+    pub fn standard(self) -> StairProfile {}
+}
+pub struct StairProfile {
+    pub pais: Pais,
+    pub contrahuella: f64,
+    pub huella: f64,
+    pub ancho: f64,
+    pub altura_planta: f64,
+}
+impl StairProfile {
+    pub fn steps(&self) -> usize {}
+    pub fn length_per_floor(&self) -> f64 {}
+}
+pub struct StairSection {
+    pub pais: Pais,
+    pub altura_planta: Option<f64>,
+    pub contrahuella: Option<f64>,
+    pub huella: Option<f64>,
+    pub ancho: Option<f64>,
+}
+impl StairSection {
+    pub fn profile(&self) -> StairProfile {}
+}
 #[layout(level = 1, order = 1)]
 pub struct Parameters {
     pub retardo_media: f64,
@@ -68,10 +104,14 @@ pub struct Parameters {
     pub ancho_principal: f64,
     pub ancho_emergencia: f64,
     pub ancho_resto: f64,
+    pub probabilidad_principal: Option<f64>,
+    pub tiempo_cruce: Option<f64>,
+    pub escalera: StairProfile,
 }
 #[layout(level = 0, order = 1)]
 pub struct BuildingConfig {
     pub edificio: BuildingSection,
+    pub escalera: StairSection,
     pub parametros: Parameters,
     pub sala: Vec<RoomSpec>,
     pub conexion: Vec<ConnectionSpec>,
@@ -109,8 +149,7 @@ impl ConnectionTemplate {
 #[layout(level = 2, order = 1)]
 pub struct FloorPlan {
     pub floors: usize,
-    pub people_per_floor: usize,
-    pub height: f64,
+    pub people_per_floor: Vec<usize>,
     pub seed: Option<u64>,
     pub replicas: usize,
     pub params: Parameters,
@@ -123,6 +162,7 @@ impl FloorPlan {
     pub fn from_toml(text: &str) -> Result<Self, String> {}
     pub fn from_config(config: BuildingConfig) -> Result<Self, String> {}
     pub fn with_params(&self, params: Parameters) -> Result<Self, String> {}
+    pub fn population(&self) -> usize {}
     pub fn stair_length_per_floor(&self) -> f64 {}
     pub fn adjacency(&self) -> Vec<Vec<usize>> {}
     pub fn distances_to(&self, target: Option<usize>) -> Vec<Option<f64>> {}

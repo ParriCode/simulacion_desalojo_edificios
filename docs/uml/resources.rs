@@ -7,14 +7,11 @@ pub enum DoorKind {
 #[layout(level = 2, order = 1)]
 pub struct DoorStats {
     pub served: usize,
-    pub wait_sum: f64,
-    pub wait_max: f64,
-    pub max_queue: usize,
+    pub busy_time: f64,
     pub first_start: Option<f64>,
     pub last_end: Option<f64>,
 }
 impl DoorStats {
-    pub fn mean_wait(&self) -> Option<f64> {}
     pub fn mean_flow(&self) -> Option<f64> {}
 }
 #[layout(level = 1, order = 1)]
@@ -22,12 +19,34 @@ pub struct Door {
     pub kind: DoorKind,
     pub width: f64,
     pub service: f64,
-    pub(crate) queue: VecDeque<usize>,
     pub(crate) busy: Option<usize>,
     pub stats: DoorStats,
 }
 impl Door {
-    pub fn new(kind: DoorKind, width: f64, door_flow: f64) -> Self {}
+    pub fn new(kind: DoorKind, width: f64, door_flow: f64, crossing: Option<f64>) -> Self {}
+}
+pub enum ServerKind {
+    Node(usize),
+    Street(ExitKind),
+}
+pub struct QueueStats {
+    pub served: usize,
+    pub wait_sum: f64,
+    pub wait_max: f64,
+    pub max_queue: usize,
+}
+impl QueueStats {
+    pub fn mean_wait(&self) -> Option<f64> {}
+}
+pub struct Server {
+    pub kind: ServerKind,
+    pub channels: Vec<usize>,
+    pub(crate) queue: VecDeque<usize>,
+    pub stats: QueueStats,
+}
+impl Server {
+    pub fn new(kind: ServerKind, channels: Vec<usize>) -> Self {}
+    pub fn queue(&self) -> impl ExactSizeIterator<Item = usize> + '_ {}
 }
 #[layout(level = 1, order = 3)]
 pub struct StairStats {
@@ -43,7 +62,7 @@ pub enum Event {
     ReactionEnd { person: usize },
     LegEnd { person: usize },
     NodeArrival { person: usize, from: usize, to: usize },
-    DoorServiceEnd { door: usize },
+    ServiceEnd { door: usize },
     StreetArrival { person: usize, exit: ExitKind },
 }
 #[layout(level = 2, order = 3)]

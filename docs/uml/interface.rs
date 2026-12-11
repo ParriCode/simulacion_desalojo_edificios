@@ -6,6 +6,7 @@ mod settings;
 const OUTLINE: Color = Color::new(0.36, 0.38, 0.40, 1.0);
 const MUTED: Color = Color::new(0.60, 0.62, 0.64, 1.0);
 const ACCENT: Color = Color::new(1.0, 0.84, 0.15, 1.0);
+const REACTING: Color = Color::new(0.62, 0.52, 0.10, 1.0);
 const SPEEDS: [f32; 4] = [0.5, 1.0, 2.0, 4.0];
 const START_YAW: f32 = 0.38;
 #[layout(level = 1, order = 0)]
@@ -88,6 +89,7 @@ fn draw_header(frame: &SimulationFrame, total_time: u64, playback: &Playback, t9
 fn progress(time: f64, start: f64, end: f64) -> f32 {}
 fn grid_cells(count: usize, area: Rect, max_spacing: f32) -> (Vec<Vec2>, f32) {}
 fn draw_person(center: Vec2, size: f32, person_id: u32, hits: &mut Hits) {}
+fn draw_person_colored(center: Vec2, size: f32, color: Color, person_id: u32, hits: &mut Hits) {}
 fn draw_people_grid(people: &[&PersonState], area: Rect, hits: &mut Hits) {}
 fn draw_outside(frame: &SimulationFrame, hits: &mut Hits) {}
 fn draw_controls(playback: &mut Playback) {}

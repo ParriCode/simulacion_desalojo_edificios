@@ -53,6 +53,7 @@ pub struct Placed {
 }
 pub fn person_floor(scene: &Scene, location: &Location) -> Option<usize> {}
 pub fn people_positions(scene: &Scene, geometry: &Geometry) -> Vec<Placed> {}
+fn street_cell(shaft: &Shaft, rank: usize) -> Vec3 {}
 pub fn floor_alpha(floor: usize, opened: Option<(usize, f32)>) -> f32 {}
 fn with_alpha(color: Color, alpha: f32) -> Color {}
 pub fn draw_scene(
@@ -131,11 +132,9 @@ pub fn draw_overlay(
         if let Some(door) = scene.building.street_door(shaft.exit) {
             hits.push_circle(door_point, 10.0, Target::Door(door));
             let queued = scene
-                .frame
-                .people
-                .iter()
-                .filter(|p| matches!(p.location, Location::DoorQueue { door: d, .. } if d == door))
-                .count();
+                .building
+                .street_server(shaft.exit)
+                .map_or(0, |server| scene.frame.queues[server].len());
             centered_text(
                 &format!("Calle · {} · cola {queued}", shaft.exit.label()),
                 door_point.x,
