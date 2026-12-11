@@ -1,6 +1,6 @@
 # E2: edificios NIST 4, 5 y 8 frente a T95 por escalera
 
-Reproducir: `experiments/e2/run.sh` (compila `code/`, genera los `edificio.toml` con `gen.py`, simula
+Reproducir: `experiments/e2/run.sh` (usa el ejecutable `simulacion_desalojo` de la release, en la raíz del repositorio o indicado con `BIN=`; genera los `edificio.toml` con `gen.py`, simula
 cada escalera con cwd = `<escalera>/`, que escribe `resultados.csv`, y `summarize.py` produce
 `resumen.csv` y `resumen.md`). Semilla 2026 (réplica i usa 2026+i), 40 réplicas.
 

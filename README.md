@@ -1,23 +1,74 @@
-# simulacion_desalojo_edificios
-Prácticas de la asignatura de simulación. El modelo a construir será una simulación del tiempo de  desalojo de edificios con visualización 3D en tiempo real.
+# Simulación de desalojo de edificios
 
-## Ejecución y resultados
+Simulador de sucesos discretos del tiempo de desalojo de un edificio de oficinas de varias plantas,
+con visualización 3D de la evacuación. Práctica de la asignatura de Simulación (Universidad de Jaén).
 
-Desde la raíz del repositorio, ejecuta `cargo run --manifest-path code/Cargo.toml`. El edificio de ejemplo carga a los ocupantes, completa una réplica y abre la ventana de reproducción. **Ver resultados** muestra las métricas de esa réplica. Cada ejecución escribe `resultados.csv` en el directorio desde el que se lanzó el programa y sustituye el CSV anterior.
+La documentación completa (modelo, decisiones, implementación y experimentos) está en
+[`docs/main.pdf`](docs/main.pdf).
 
-El CSV usa las columnas `metrica,puerta,tipo,valor`. Las filas globales dejan vacías las columnas de puerta y tipo. Las filas por salida incluyen el identificador que aparece en el grafo. Los tiempos se expresan en segundos desde la alarma. T95 es el instante de salida de la primera persona que alcanza al menos el 95 % del total evacuado. T100 corresponde a la última evacuación. El resumen calcula esos instantes a partir de los sucesos exactos.
+## Descarga
 
-## Código de la simulación
+Descarga el ejecutable de tu sistema desde la página de *Releases* del repositorio:
 
-| Archivo | Responsabilidad |
+| Sistema | Archivo |
 | --- | --- |
-| [main.rs](code/src/main.rs) | Construye el edificio de ejemplo, ejecuta la réplica, exporta el CSV e inicia Macroquad. |
-| [model/mod.rs](code/src/model/mod.rs) | Declara los módulos de entidades, recursos y reglas del edificio. |
-| [model/entitys.rs](code/src/model/entitys.rs) | Guarda la ubicación de cada ocupante, su salida asignada, el retardo de reacción y el instante de evacuación. |
-| [model/resources.rs](code/src/model/resources.rs) | Define los tipos de sala, calcula su tiempo de recorrido y genera los pasos de Hawkes de cada puerta. |
-| [model/system.rs](code/src/model/system.rs) | Valida el grafo, calcula los pesos mediante Dijkstra, sortea la salida y el retardo de cada persona y aplica el criterio voraz al asignar los servicios. |
-| [simulation.rs](code/src/simulation.rs) | Avanza la réplica y captura un fotograma por segundo para la interfaz. |
-| [result.rs](code/src/result.rs) | Agrega los tiempos finales, cuenta los evacuados por salida y escribe el CSV. |
-| [interface.rs](code/src/interface.rs) | Dibuja el grafo, reproduce los fotogramas y muestra el panel de resultados. |
+| Linux (x86_64) | `simulacion_desalojo` |
+| Windows (x86_64) | `simulacion_desalojo.exe` |
 
-Cada módulo, estructura y campo del simulador tiene documentación en el código. Para consultarla en HTML, ejecuta `cargo doc --manifest-path code/Cargo.toml --document-private-items --open`.
+No hace falta instalar nada más. En Linux, dale permiso de ejecución la primera vez:
+
+```sh
+chmod +x simulacion_desalojo
+```
+
+## Ejecución
+
+```sh
+./simulacion_desalojo                                   # usa ./edificio.toml, con ventana
+./simulacion_desalojo ruta/plano.toml                   # otro plano
+./simulacion_desalojo ruta/plano.toml --sin-interfaz    # solo resumen por consola y CSV
+```
+
+En Windows se usa igual con `simulacion_desalojo.exe`.
+
+- El primer argumento que no empieza por `--` es la ruta del plano. Si no se indica, se busca
+  `edificio.toml` en el directorio actual; si tampoco existe, se usa el edificio de ejemplo incluido
+  en el ejecutable (5 plantas, 30 personas por planta, semilla 2026).
+- Cada ejecución imprime un resumen por réplica ($T_{95}$, $T_{100}$, uso de cada salida) y escribe
+  `resultados.csv` en el directorio desde el que se lanza, con las columnas
+  `replica,metrica,elemento,valor`.
+- Con interfaz, la ventana reproduce la réplica 0: vista 3D del edificio, plano de cada planta,
+  tarjetas con el cálculo de cada persona, sala o puerta al pasar el ratón y un menú de ajustes para
+  cambiar los parámetros y volver a simular.
+
+## Describir un edificio
+
+El plano se describe en un archivo TOML. [`code/edificio.toml`](code/edificio.toml) es un ejemplo
+comentado; las secciones son:
+
+- `[edificio]`: plantas, personas por planta (un número o una lista, una por planta), semilla y
+  réplicas (40 por defecto).
+- `[escalera]` (opcional): país del perfil por defecto (`"España"`) y, si se conocen, altura entre
+  plantas, contrahuella, huella y ancho.
+- `[parametros]` (opcional): parámetros del modelo (retardo, elección de salida, velocidades, puertas).
+- `[[sala]]` y `[[conexion]]`: salas rectangulares de la planta tipo y las puertas o pasos que las unen.
+
+## Experimentos
+
+[`experiments/`](experiments) contiene los planos, resultados y resúmenes de los experimentos E1 a E4
+descritos en la documentación. Para repetirlos, copia el ejecutable de Linux en la raíz del repositorio
+(o indica otro con `BIN=/ruta/al/ejecutable`) y lanza `experiments/e1/run.sh` o `experiments/e2/run.sh`
+(necesitan `bash` y `python3`).
+
+## Compilar desde el código
+
+Con Rust 1.85 o posterior:
+
+```sh
+cd code
+cargo build --release   # deja el ejecutable en code/target/release/simulacion_desalojo
+```
+
+## Autores
+
+César Moreno Cabello y Jose Luis Parrilla Fuentes.

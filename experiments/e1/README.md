@@ -1,6 +1,6 @@
 # E1, E3 y E4: Bloco A (Gasparetto et al., 2018)
 
-Reproducir todo: `experiments/e1/run.sh` (compila `code/`, simula los 12 escenarios, cada uno en su
+Reproducir todo: `experiments/e1/run.sh` (usa el ejecutable `simulacion_desalojo` de la release, en la raíz del repositorio o indicado con `BIN=`; simula los 12 escenarios, cada uno en su
 carpeta con su `.toml`, `resultados.csv` y `salida.txt`, y ejecuta `summarize.py`, que escribe
 `resumen.csv` y `resumen.md`). 40 réplicas por escenario, semilla base 2026 (réplica *i* usa 2026+*i*).
 

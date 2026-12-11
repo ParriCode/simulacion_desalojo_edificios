@@ -1,6 +1,6 @@
 //! # Arranque de la aplicación
 //!
-//! Uso: `code [ruta/edificio.toml] [--sin-interfaz]`.
+//! Uso: `simulacion_desalojo [ruta/edificio.toml] [--sin-interfaz]`.
 //!
 //! `load_plan` lee el edificio de la ruta indicada; si no se indica ninguna usa
 //! `edificio.toml` del directorio de trabajo y, si tampoco existe, el ejemplo

@@ -111,7 +111,7 @@
   #align(center)[
     #text(size: 10pt, fill: gris)[
       Repositorio: \
-      #link("https://github.com/ParriCode/simulacion_desalojo_edificios/tree/desarrollo")[
+      #link("https://github.com/ParriCode/simulacion_desalojo_edificios")[
         #text(fill: verde)[github.com/ParriCode/simulacion_desalojo_edificios]
       ] \
       #datetime.today().display("[day]/[month]/[year]")
@@ -542,7 +542,7 @@ El programa se divide en tres capas con una dependencia en un solo sentido: la *
 ) <tab-capas>
 
 === Clases <sec-clases>
-Los diagramas se generan con el paquete _sourcecraft_ a partir del código fuente. Como el paquete no admite ficheros grandes (Typst limita las iteraciones de un bucle), el script `docs/gen-uml.py` extrae de cada `.rs` un esqueleto sin comentarios, pruebas ni cuerpos de función en `docs/uml/`; hay que volver a ejecutarlo si cambian las firmas o los campos. Las flechas las infiere el paquete según la propiedad del campo: *composición* si la estructura posee el valor (`T`, `Vec<T>`, `Option<T>`), *agregación* si lo toma prestado (`&T`) y *dependencia* si solo aparece en parámetros de métodos. El crate no define traits propios: solo implementa los de la librería estándar (`Ord`, `PartialOrd`, `PartialEq`, `Eq` para el elemento de la lista de sucesos) y deriva `Deserialize`, `Clone` o `Debug`, así que no hay relaciones de herencia ni de implementación que dibujar.
+Los diagramas se generan con el paquete _sourcecraft_ a partir del código fuente. Como el paquete no admite ficheros grandes (Typst limita las iteraciones de un bucle), se dibujan a partir de un esqueleto de cada `.rs`, sin comentarios, pruebas ni cuerpos de función, extraído con un script auxiliar. Las flechas las infiere el paquete según la propiedad del campo: *composición* si la estructura posee el valor (`T`, `Vec<T>`, `Option<T>`), *agregación* si lo toma prestado (`&T`) y *dependencia* si solo aparece en parámetros de métodos. El crate no define traits propios: solo implementa los de la librería estándar (`Ord`, `PartialOrd`, `PartialEq`, `Eq` para el elemento de la lista de sucesos) y deriva `Deserialize`, `Clone` o `Debug`, así que no hay relaciones de herencia ni de implementación que dibujar.
 
 ==== Modelo
 La clase central es `Building`: posee el plano (`FloorPlan`), las personas, las puertas, los servidores (uno por sala y uno por puerta a la calle) y la lista de sucesos, y es la única que modifica el estado.
@@ -669,10 +669,10 @@ La simulación *no usa ninguna librería de simulación de sucesos discretos*: l
     inset: 5pt,
     align: left + horizon,
     table.header([*Ruta*], [*Contenido*]),
-    [`code/`], [Crate de Rust con el simulador (`Cargo.toml`, `src/`).],
-    [`docs/`], [Esta documentación (`main.typ`), la bibliografía, los recursos y el paquete local `sourcecraft/` usado para los diagramas de clases.],
-    [`resultados.csv`], [Última salida del simulador.],
-    [`devenv.nix`], [Entorno de desarrollo reproducible.],
+    [`code/`], [Crate de Rust con el simulador (`Cargo.toml`, `src/`) y el edificio de ejemplo `edificio.toml`.],
+    [`docs/`], [Esta documentación en PDF (`main.pdf`).],
+    [`experiments/`], [Planos, scripts (`run.sh`, `summarize.py`), salidas y resúmenes de los experimentos E1 a E4.],
+    [`README.md`], [Instrucciones de descarga y ejecución del binario.],
   ),
   caption: [Carpetas del repositorio.],
 )
@@ -798,26 +798,21 @@ $T_95$ y $T_100$ no detienen la réplica: se anotan cuando el número de evacuad
 
 La interfaz reproduce las instantáneas de la réplica 0 a 0,5×, 1×, 2× o 4×. Hay dos vistas: el edificio completo en 3D y el plano de una planta (clic en la planta o su número; Esc vuelve). En el plano, cada sala dibuja dentro su cola común empezando por la cabeza (amarillo; en ocre quienes aún reaccionan) y junto a su nombre el tamaño de la cola; quien está cruzando una puerta va en blanco, y la puerta también se pinta en blanco mientras su canal está ocupado. Al pasar el ratón sobre una persona, sala o puerta aparece una tarjeta con las fórmulas del modelo ya evaluadas: la de la sala muestra sus puertas ($W$ y $s$) y su cola común con los canales ocupados ($x \/ c$); la de la persona, «En cola de «sala»» o «en servicio» junto a la siguiente puerta, su espera acumulada y, con los números, su tiempo de tramo $d / v(D)$ y su tiempo de cruce $1 / ("1,03" dot W)$ (o el `tiempo_cruce` fijo); la de la escalera desglosa $ell$ y $n$ con el perfil efectivo; la tecla H activa los textos de ayuda que explican cada cálculo. La vista 3D separa las losas la altura entre plantas $h_p$ del perfil, no el recorrido $ell$. Un menú de ajustes (`settings.rs`) permite editar los 19 parámetros de `Parameters` y las cuatro medidas del perfil de escalera ($h_p$, $c$, $H$ y $w$), agrupados en seis bloques por decisión; `probabilidad_principal` y `tiempo_cruce` admiten «auto» o vacío (`None`: logística y $1 / ("1,03" dot W)$), y un selector de país (`SettingsForm::set_country`) repone las cuatro medidas al estándar de ese país sin tocar el resto. Al aplicar se validan con las reglas del TOML (`FloorPlan::with_params`) y se vuelve a simular la réplica mostrada con la misma planta y semilla, sin escribir ningún archivo. Es la tarjeta de la que salió el caso de la persona 23 descrito arriba.
 
-== Compilación y ejecución
-Desde `code/`:
+== Ejecución
+El simulador se distribuye como un único ejecutable en la release del repositorio: `simulacion_desalojo` para Linux (x86_64) y `simulacion_desalojo.exe` para Windows (x86_64). No necesita instalar nada más.
 
 ```sh
-cargo run --release                     # edificio.toml del directorio actual, con ventana
-cargo run --release -- ruta/plano.toml  # otro plano
-cargo run --release -- --sin-interfaz   # solo resumen y CSV
+./simulacion_desalojo                             # edificio.toml del directorio actual, con ventana
+./simulacion_desalojo ruta/plano.toml             # otro plano
+./simulacion_desalojo ruta/plano.toml --sin-interfaz   # solo resumen y CSV
 ```
 
-El primer argumento que no empieza por `--` es la ruta del plano. Si no se da, se busca `./edificio.toml`, y si tampoco existe se usa un edificio de ejemplo (5 plantas con 30 personas por planta, semilla 2026) incluido en el binario, avisando por pantalla. Con varias réplicas, la animación muestra la réplica 0. El entorno de desarrollo se levanta con `devenv shell`.
+En Windows se usa igual con `simulacion_desalojo.exe`. El primer argumento que no empieza por `--` es la ruta del plano. Si no se da, se busca `./edificio.toml`, y si tampoco existe se usa un edificio de ejemplo (5 plantas con 30 personas por planta, semilla 2026) incluido en el binario, avisando por pantalla. Cada ejecución escribe `resultados.csv` en el directorio desde el que se lanza. Con varias réplicas, la animación muestra la réplica 0.
 
-La documentación se compila desde la raíz del repositorio, porque `main.typ` lee los esqueletos de `docs/uml/`:
-
-```sh
-python3 docs/gen-uml.py                 # regenera docs/uml/*.rs desde el código
-typst compile --root . docs/main.typ
-```
+Para compilarlo desde el código basta con Rust ≥ 1.85: `cargo build --release` dentro de `code/` deja el ejecutable en `code/target/release/simulacion_desalojo`.
 
 == Ejecuciones realizadas
-Los experimentos de @sec-experimentos están en `experiments/`, y cada carpeta tiene su `run.sh` (compila `code/`, simula, y `summarize.py` escribe `resumen.csv` y `resumen.md`) y su `README.md` con los datos de partida. Todos usan 40 réplicas por configuración, semilla base 2026 (la réplica $i$ usa 2026 $+ i$) y el modelo final tal cual; el $T_95$ y su intervalo de confianza del 95 % (t de Student) salen de las 40 réplicas.
+Los experimentos de @sec-experimentos están en `experiments/`, y cada carpeta tiene su `run.sh` (simula con el ejecutable, y `summarize.py` escribe `resumen.csv` y `resumen.md`) y su `README.md` con los datos de partida. Todos usan 40 réplicas por configuración, semilla base 2026 (la réplica $i$ usa 2026 $+ i$) y el modelo final tal cual; el $T_95$ y su intervalo de confianza del 95 % (t de Student) salen de las 40 réplicas.
 
 - *E1, E3 y E4* (`experiments/e1/run.sh`, 12 escenarios sobre `bloco_a.toml`): el retardo del modelo (media 101 s, E1 a) y el de 30 s (E1 b); E3 con `probabilidad_principal = 1`; y E4 variando de uno en uno el retardo medio (141 s), $k$ (1,5 y 4), el perfil de escalera, $h_p$ (3,0 y 4,5 m), el ancho de las puertas sin ancho propio (0,8 y 1,2 m) y `tiempo_cruce = 0,93`. Cada escenario se aparta de la base E1 a en un solo valor.
 - *E2* (`experiments/e2/run.sh`): una simulación por escalera (4A, 4B, 5A, 5B, 8N y 8S), con `probabilidad_principal = 1` y `retardo_media` igual a la media de la Weibull de entrada a esa escalera (tabla 18 del NIST: 147,49; 112,45; 173,01; 151,04; 208,61 y 148,12 s), con el $k = "2,3"$ del modelo.

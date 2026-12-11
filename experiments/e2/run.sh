@@ -3,8 +3,8 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
-BIN="$ROOT/code/target/release/code"
-(cd "$ROOT/code" && cargo build --release)
+# Ejecutable de la release; se puede indicar otro con BIN=/ruta/al/ejecutable.
+BIN="${BIN:-$ROOT/simulacion_desalojo}"
 python3 "$HERE/gen.py"
 for s in 4A 4B 5A 5B 8N 8S; do
   echo "== $s"

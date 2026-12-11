@@ -4,8 +4,8 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
-BIN="$ROOT/code/target/release/code"
-(cd "$ROOT/code" && cargo build --release)
+# Ejecutable de la release; se puede indicar otro con BIN=/ruta/al/ejecutable.
+BIN="${BIN:-$ROOT/simulacion_desalojo}"
 
 # mk <escenario> [seccion:clave=valor ...]: copia bloco_a.toml cambiando esas
 # claves (secciones: parametros, escalera) y simula con cwd = la carpeta del escenario.

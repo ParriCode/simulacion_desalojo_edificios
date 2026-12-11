@@ -56,18 +56,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "code"
-version = "0.1.0"
-dependencies = [
- "macroquad",
- "miniquad",
- "rand",
- "rand_distr",
- "serde",
- "toml",
-]
-
-[[package]]
 name = "color_quant"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -412,6 +400,18 @@ name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
+
+[[package]]
+name = "simulacion_desalojo"
+version = "1.0.0"
+dependencies = [
+ "macroquad",
+ "miniquad",
+ "rand",
+ "rand_distr",
+ "serde",
+ "toml",
+]
 
 [[package]]
 name = "syn"
